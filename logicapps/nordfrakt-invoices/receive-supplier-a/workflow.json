@@ -1,0 +1,73 @@
+{
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "triggers": {
+      "When_an_invoice_arrives": {
+        "type": "ServiceProvider",
+        "kind": "Polling",
+        "inputs": {
+          "parameters": {
+            "folderPath": "/inbound/supplier-a",
+            "includeFileContent": true
+          },
+          "serviceProviderConfiguration": {
+            "connectionName": "Sftp",
+            "operationId": "whenFilesAreAddedOrModified",
+            "serviceProviderId": "/serviceProviders/Sftp"
+          }
+        },
+        "recurrence": {
+          "interval": 15,
+          "frequency": "Second"
+        },
+        "splitOn": "@triggerOutputs()?['body']"
+      }
+    },
+    "actions": {
+      "Validate_supplier_invoice": {
+        "type": "XmlValidation",
+        "inputs": {
+          "content": "@triggerBody()?['content']",
+          "schema": {
+            "source": "LogicApp",
+            "name": "supplier-a-invoice.xsd"
+          }
+        },
+        "runAfter": {}
+      },
+      "Map_to_standard_invoice": {
+        "type": "Xslt",
+        "inputs": {
+          "content": "@triggerBody()?['content']",
+          "map": {
+            "source": "LogicApp",
+            "name": "supplier-a-to-standard.xslt"
+          }
+        },
+        "runAfter": {
+          "Validate_supplier_invoice": [
+            "SUCCEEDED"
+          ]
+        }
+      },
+      "Validate_standard_invoice": {
+        "type": "XmlValidation",
+        "inputs": {
+          "content": "@body('Map_to_standard_invoice')",
+          "schema": {
+            "source": "LogicApp",
+            "name": "standard-invoice.xsd"
+          }
+        },
+        "runAfter": {
+          "Map_to_standard_invoice": [
+            "SUCCEEDED"
+          ]
+        }
+      }
+    },
+    "outputs": {}
+  },
+  "kind": "Stateful"
+}

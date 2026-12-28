@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PaperInvoice xmlns="http://nordic-paper.test/invoice" number="A-1001">
+  <Issued>2027-01-04</Issued>
+  <PayBefore>2027-02-03</PayBefore>
+  <Seller>
+    <CompanyName>Nordic Paper Test AB</CompanyName>
+    <OrgNr>5501990013</OrgNr>
+    <BankgiroNr>00000018</BankgiroNr>
+  </Seller>
+  <Rows>
+    <Row text="Copy paper, box" qty="20" price="400.00" vat="25" amount="8000.00" />
+    <Row text="Office coffee, 1 kg" qty="10" price="200.00" vat="12" amount="2000.00" />
+  </Rows>
+  <Sum net="10000.00" vat="2240.00" gross="12240.00" />
+</PaperInvoice>

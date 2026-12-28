@@ -5,8 +5,8 @@ services:
     image: atmoz/sftp:alpine
     ports:
       - "127.0.0.1:2222:22"
-    command: "nordfrakt:${SFTP_PASSWORD}:1001:1001:inbound,archive,error,retry,outbound"
-
+    command: "nordfrakt:${SFTP_PASSWORD}:1001:1001:inbound,inbound/supplier-a,inbound/supplier-b,archive,error,retry,outbound"
+    
   receiver:
     image: python:3.12-alpine
     ports:

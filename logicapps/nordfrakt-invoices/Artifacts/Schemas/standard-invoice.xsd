@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://nordfrakt.se/schemas/standard-invoice/v1"
+           xmlns="http://nordfrakt.se/schemas/standard-invoice/v1"
+           elementFormDefault="qualified">
+
+  <!-- Money: zero or more, with at most two decimals -->
+  <xs:simpleType name="Money">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0" />
+      <xs:fractionDigits value="2" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- Text that must not be empty -->
+  <xs:simpleType name="RequiredText">
+    <xs:restriction base="xs:token">
+      <xs:minLength value="1" />
+      <xs:maxLength value="200" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="StandardInvoice">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="InvoiceNumber" type="RequiredText" />
+        <xs:element name="InvoiceDate" type="xs:date" />
+        <xs:element name="DueDate" type="xs:date" />
+        <xs:element name="Currency">
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="[A-Z]{3}" />
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:element>
+        <xs:element name="Supplier" type="Supplier" />
+        <xs:element name="Lines">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="Line" type="Line" maxOccurs="unbounded" />
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Totals" type="Totals" />
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="Supplier">
+    <xs:sequence>
+      <xs:element name="SupplierId" type="RequiredText" />
+      <xs:element name="Name" type="RequiredText" />
+      <xs:element name="OrganisationNumber">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:pattern value="[0-9]{6}-[0-9]{4}" />
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="Bankgiro">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:pattern value="[0-9]{3,4}-[0-9]{4}" />
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Line">
+    <xs:sequence>
+      <xs:element name="Description" type="RequiredText" />
+      <xs:element name="Quantity" type="xs:decimal" />
+      <xs:element name="UnitPrice" type="Money" />
+      <xs:element name="VatRate" type="xs:decimal" />
+      <xs:element name="LineTotal" type="Money" />
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Totals">
+    <xs:sequence>
+      <xs:element name="TotalExcludingVat" type="Money" />
+      <xs:element name="VatAmount" type="Money" />
+      <xs:element name="TotalToPay" type="Money" />
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>

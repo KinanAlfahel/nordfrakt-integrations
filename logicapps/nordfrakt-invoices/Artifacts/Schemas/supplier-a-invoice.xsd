@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://nordic-paper.test/invoice"
+           xmlns="http://nordic-paper.test/invoice"
+           elementFormDefault="qualified">
+  <xs:element name="PaperInvoice">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Issued" type="xs:date" />
+        <xs:element name="PayBefore" type="xs:date" />
+        <xs:element name="Seller">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="CompanyName" type="xs:string" />
+              <xs:element name="OrgNr">
+                <xs:simpleType>
+                  <xs:restriction base="xs:string">
+                    <xs:pattern value="[0-9]{10}" />
+                  </xs:restriction>
+                </xs:simpleType>
+              </xs:element>
+              <xs:element name="BankgiroNr">
+                <xs:simpleType>
+                  <xs:restriction base="xs:string">
+                    <xs:pattern value="[0-9]{7,8}" />
+                  </xs:restriction>
+                </xs:simpleType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Rows">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="Row" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="text" type="xs:string" use="required" />
+                  <xs:attribute name="qty" type="xs:decimal" use="required" />
+                  <xs:attribute name="price" type="xs:decimal" use="required" />
+                  <xs:attribute name="vat" type="xs:decimal" use="required" />
+                  <xs:attribute name="amount" type="xs:decimal" use="required" />
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Sum">
+          <xs:complexType>
+            <xs:attribute name="net" type="xs:decimal" use="required" />
+            <xs:attribute name="vat" type="xs:decimal" use="required" />
+            <xs:attribute name="gross" type="xs:decimal" use="required" />
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="number" type="xs:string" use="required" />
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
