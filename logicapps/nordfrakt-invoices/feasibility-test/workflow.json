@@ -1,0 +1,67 @@
+{
+    "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "actions": {
+            "Compose": {
+                "type": "Compose",
+                "inputs": "Invoice file received",
+                "runAfter": {
+                    "Transform_XML": [
+                        "SUCCEEDED"
+                    ]
+                }
+            },
+            "Validate_XML": {
+                "type": "XmlValidation",
+                "inputs": {
+                    "content": "@triggerBody()?['content']",
+                    "schema": {
+                        "source": "LogicApp",
+                        "name": "test-invoice.xsd"
+                    }
+                },
+                "runAfter": {}
+            },
+            "Transform_XML": {
+                "type": "Xslt",
+                "inputs": {
+                    "content": "@triggerBody()?['content']",
+                    "map": {
+                        "source": "LogicApp",
+                        "name": "test-invoice-to-standard.xslt"
+                    }
+                },
+                "runAfter": {
+                    "Validate_XML": [
+                        "SUCCEEDED"
+                    ]
+                }
+            }
+        },
+        "outputs": {},
+        "triggers": {
+            "When_files_are_added_or_updated": {
+                "type": "ServiceProvider",
+                "kind": "Polling",
+                "inputs": {
+                    "parameters": {
+                        "folderPath": "/inbound",
+                        "includeFileContent": true
+                    },
+                    "serviceProviderConfiguration": {
+                        "connectionName": "Sftp",
+                        "operationId": "whenFilesAreAddedOrModified",
+                        "serviceProviderId": "/serviceProviders/Sftp"
+                    }
+                },
+                "recurrence": {
+                    "interval": 15,
+                    "frequency": "Second"
+                },
+                "splitOn": "@triggerOutputs()?['body']"
+            }
+        }
+    },
+    "kind": "Stateful"
+}

@@ -1,0 +1,43 @@
+{
+    "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "actions": {
+            "Decode_flat_file": {
+                "type": "FlatFileDecoding",
+                "inputs": {
+                    "content": "@triggerBody()?['content']",
+                    "schema": {
+                        "source": "LogicApp",
+                        "name": "test-flatfile.xsd"
+                    }
+                },
+                "runAfter": {}
+            }
+        },
+        "outputs": {},
+        "triggers": {
+            "When_files_are_added_or_updated": {
+                "type": "ServiceProvider",
+                "kind": "Polling",
+                "inputs": {
+                    "parameters": {
+                        "folderPath": "/inbound/supplier-b",
+                        "includeFileContent": true
+                    },
+                    "serviceProviderConfiguration": {
+                        "connectionName": "Sftp",
+                        "operationId": "whenFilesAreAddedOrModified",
+                        "serviceProviderId": "/serviceProviders/Sftp"
+                    }
+                },
+                "recurrence": {
+                    "interval": 15,
+                    "frequency": "Second"
+                },
+                "splitOn": "@triggerOutputs()?['body']"
+            }
+        }
+    },
+    "kind": "Stateful"
+}

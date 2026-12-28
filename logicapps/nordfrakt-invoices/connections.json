@@ -1,0 +1,18 @@
+{
+  "serviceProviderConnections": {
+    "Sftp": {
+      "parameterValues": {
+        "disableConnectionCache": "@appsetting('Sftp_disableConnectionCache')",
+        "sshHostAddress": "@appsetting('Sftp_sshHostAddress')",
+        "username": "@appsetting('Sftp_username')",
+        "password": "@appsetting('Sftp_password')",
+        "portNumber": "@appsetting('Sftp_portNumber')"
+      },
+      "serviceProvider": {
+        "id": "/serviceProviders/Sftp"
+      },
+      "displayName": "sftp-nordfrakt"
+    }
+  },
+  "managedApiConnections": {}
+}

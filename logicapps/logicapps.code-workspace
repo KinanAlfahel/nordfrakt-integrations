@@ -1,0 +1,11 @@
+{
+  "folders": [
+    {
+      "name": "nordfrakt-invoices",
+      "path": "./nordfrakt-invoices"
+    },
+    {
+      "path": "../samples"
+    }
+  ]
+}

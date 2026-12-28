@@ -1,0 +1,4 @@
+<Invoice xmlns="http://nordfrakt.se/test/invoice">
+  <Supplier>Nordic Paper Test AB</Supplier>
+  <Amount>twelve thousand</Amount>
+</Invoice>
