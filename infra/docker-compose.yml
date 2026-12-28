@@ -6,3 +6,11 @@ services:
     ports:
       - "127.0.0.1:2222:22"
     command: "nordfrakt:${SFTP_PASSWORD}:1001:1001:inbound,archive,error,retry,outbound"
+
+  receiver:
+    image: python:3.12-alpine
+    ports:
+      - "127.0.0.1:8020:8080"
+    volumes:
+      - ./receiver:/app:ro
+    command: python /app/server.py

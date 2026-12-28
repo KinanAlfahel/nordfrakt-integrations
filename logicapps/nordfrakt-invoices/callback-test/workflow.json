@@ -1,0 +1,68 @@
+{
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "triggers": {
+      "Start_request": {
+        "type": "Request",
+        "kind": "Http"
+      }
+    },
+    "actions": {
+      "Wait_for_answer": {
+        "type": "HttpWebhook",
+        "inputs": {
+          "subscribe": {
+            "method": "POST",
+            "uri": "http://nordfrakt.test:8020/approvals",
+            "body": {
+              "invoiceNumber": "A-1001",
+              "callbackUrl": "@{listCallbackUrl()}"
+            }
+          },
+          "unsubscribe": {}
+        },
+        "limit": {
+          "timeout": "PT30M"
+        },
+        "runAfter": {}
+      },
+      "Is_it_approved": {
+        "type": "If",
+        "expression": {
+          "and": [
+            {
+              "equals": [
+                "@body('Wait_for_answer')?['decision']",
+                "approved"
+              ]
+            }
+          ]
+        },
+        "actions": {
+          "Approved": {
+            "type": "Compose",
+            "inputs": "Pay the invoice",
+            "runAfter": {}
+          }
+        },
+        "else": {
+          "actions": {
+            "Rejected": {
+              "type": "Compose",
+              "inputs": "Undo the ERP booking",
+              "runAfter": {}
+            }
+          }
+        },
+        "runAfter": {
+          "Wait_for_answer": [
+            "SUCCEEDED"
+          ]
+        }
+      }
+    },
+    "outputs": {}
+  },
+  "kind": "Stateful"
+}
