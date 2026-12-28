@@ -1,0 +1,95 @@
+name: Logic App test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  callback:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the Logic Apps runtime and Azurite
+        run: npm install -g azure-functions-core-tools@4 azurite
+
+      - name: Give this machine the name nordfrakt.test
+        run: Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 nordfrakt.test"
+
+      - name: Start the simulated systems and the Logic App
+        run: |
+          $app = "$PWD\logicapps\nordfrakt-invoices"
+          @{
+            IsEncrypted = $false
+            Values = @{
+              AzureWebJobsStorage = "UseDevelopmentStorage=true"
+              FUNCTIONS_WORKER_RUNTIME = "dotnet"
+              FUNCTIONS_INPROC_NET8_ENABLED = "1"
+              APP_KIND = "workflowapp"
+              "Workflows.WebhookRedirectHostUri" = "http://localhost:7071"
+              "Workflows.feasibility-test.FlowState" = "Disabled"
+              "Workflows.flatfile-test.FlowState" = "Disabled"
+              Sftp_disableConnectionCache = "false"
+              Sftp_sshHostAddress = "127.0.0.1"
+              Sftp_username = "not-used"
+              Sftp_password = "not-used"
+              Sftp_portNumber = "2222"
+            }
+          } | ConvertTo-Json | Set-Content "$app\local.settings.json"
+          mkdir logs | Out-Null
+          $logs = "$PWD\logs"
+          Start-Process cmd "/c azurite --silent --skipApiVersionCheck --location $logs\azurite > $logs\azurite.log 2>&1"
+          Start-Sleep 5
+          Start-Process cmd "/c func host start --port 7071 > $logs\func.log 2>&1" -WorkingDirectory $app
+          $env:PORT = "8020"
+          $env:LOGIC_APP_HOST = "127.0.0.1"
+          Start-Process cmd "/c python infra\receiver\server.py > $logs\receiver.log 2>&1"
+
+      - name: Approve one invoice and reject another
+        run: |
+          $api = "http://localhost:7071/runtime/webhooks/workflow/api/management/workflows/callback-test"
+          $v = "api-version=2019-10-01-edge-preview"
+          $page = "http://localhost:8020"
+
+          function Wait-For($what, $seconds, [scriptblock]$check) {
+            $end = (Get-Date).AddSeconds($seconds)
+            while ((Get-Date) -lt $end) {
+              try { $result = & $check; if ($result) { return $result } } catch { $lastError = $_ }
+              Start-Sleep 3
+            }
+            throw "Timed out waiting for $what. $lastError"
+          }
+
+          $start = Wait-For "the Logic App to start" 600 {
+            (Invoke-RestMethod -Method Post "$api/triggers/Start_request/listCallbackUrl?$v").value
+          }
+          "The Logic App is running"
+
+          foreach ($test in @(@("approved", "Approved"), @("rejected", "Rejected"))) {
+            $decision, $branch = $test
+            $run = @((Invoke-WebRequest -Method Post $start).Headers["x-ms-workflow-run-id"])[0]
+            $id = Wait-For "the invoice on the approvals page" 90 {
+              [regex]::Match((Invoke-WebRequest $page).Content, 'name="id" value="([0-9a-f]{32})"').Groups[1].Value
+            }
+            Invoke-WebRequest -Method Post "$page/decide" -Body @{ id = $id; decision = $decision } | Out-Null
+            $status = Wait-For "the run to finish" 90 {
+              $s = (Invoke-RestMethod "$api/runs/${run}?$v").properties.status
+              if ($s -notin "Running", "Waiting") { $s }
+            }
+            $step = (Invoke-RestMethod "$api/runs/$run/actions/${branch}?$v").properties.status
+            "$decision -> run: $status, branch ${branch}: $step"
+            if ($status -ne "Succeeded" -or $step -ne "Succeeded") { throw "The $decision test failed" }
+          }
+
+      - name: Show the logs
+        if: always()
+        run: |
+          foreach ($log in "func", "receiver", "azurite") {
+            "=== $log"
+            Get-Content "logs\$log.log" -Tail 60 -ErrorAction SilentlyContinue
+          }
