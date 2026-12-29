@@ -1,2 +1,0 @@
-$p = Get-NetTCPConnection -LocalPort 7071 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { Get-Process -Id $_.OwningProcess }
-if (-not $p) { "Port 7071 is free" } elseif ($p.ProcessName -eq "func") { Stop-Process -Id $p.Id; "Stopped the old func" } else { "Used by another program: $($p.ProcessName)" }

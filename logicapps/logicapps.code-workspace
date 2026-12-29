@@ -10,5 +10,63 @@
     {
       "path": "../infra"
     }
-  ]
+  ],
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Test the orchestration",
+        "type": "process",
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder:nordfrakt-invoices}\\..\\..\\scripts\\test-orchestration.ps1"
+        ],
+        "problemMatcher": [],
+        "presentation": {
+          "panel": "dedicated",
+          "reveal": "always"
+        }
+      },
+      {
+        "label": "Test both suppliers",
+        "type": "process",
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder:nordfrakt-invoices}\\..\\..\\scripts\\test-suppliers.ps1"
+        ],
+        "problemMatcher": [],
+        "presentation": {
+          "panel": "dedicated",
+          "reveal": "always"
+        }
+      },
+      {
+        "label": "Test all errors",
+        "type": "process",
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder:nordfrakt-invoices}\\..\\..\\scripts\\test-errors.ps1"
+        ],
+        "problemMatcher": [],
+        "presentation": {
+          "panel": "dedicated",
+          "reveal": "always"
+        }
+      }
+    ]
+  },
+  "settings": {
+  }
 }

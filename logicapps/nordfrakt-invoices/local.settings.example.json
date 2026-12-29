@@ -1,0 +1,15 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet",
+    "FUNCTIONS_INPROC_NET8_ENABLED": "1",
+    "APP_KIND": "workflowapp",
+    "Workflows.WebhookRedirectHostUri": "http://localhost:7071",
+    "Sftp_disableConnectionCache": "false",
+    "Sftp_sshHostAddress": "127.0.0.1",
+    "Sftp_portNumber": "2222",
+    "Sftp_username": "nordfrakt",
+    "Sftp_password": "the password from infra/.env"
+  }
+}
