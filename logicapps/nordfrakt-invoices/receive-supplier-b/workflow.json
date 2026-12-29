@@ -65,6 +65,25 @@
                 "SUCCEEDED"
               ]
             }
+          },
+          "Process_invoice": {
+            "type": "Workflow",
+            "inputs": {
+              "host": {
+                "workflow": {
+                  "id": "process-invoice"
+                }
+              },
+              "headers": {
+                "Content-Type": "application/xml"
+              },
+              "body": "@body('Map_to_standard_invoice')"
+            },
+            "runAfter": {
+              "Validate_standard_invoice": [
+                "SUCCEEDED"
+              ]
+            }
           }
         },
         "runAfter": {
