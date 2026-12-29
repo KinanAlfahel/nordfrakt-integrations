@@ -1,5 +1,0 @@
-<Invoice xmlns="http://nordfrakt.se/test/invoice">
-  <InvoiceNumber>A-1001</InvoiceNumber>
-  <Supplier>Nordic Paper Test AB</Supplier>
-  <Amount>12500.00</Amount>
-</Invoice>

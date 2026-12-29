@@ -1,0 +1,80 @@
+{
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "triggers": {
+      "When_a_file_arrives": {
+        "type": "ServiceProvider",
+        "kind": "Polling",
+        "inputs": {
+          "parameters": {
+            "folderPath": "/inbound/supplier-b",
+            "includeFileContent": true
+          },
+          "serviceProviderConfiguration": {
+            "connectionName": "Sftp",
+            "operationId": "whenFilesAreAddedOrModified",
+            "serviceProviderId": "/serviceProviders/Sftp"
+          }
+        },
+        "recurrence": {
+          "interval": 15,
+          "frequency": "Second"
+        },
+        "splitOn": "@triggerOutputs()?['body']"
+      }
+    },
+    "actions": {
+      "Decode_flat_file": {
+        "type": "FlatFileDecoding",
+        "inputs": {
+          "content": "@triggerBody()?['content']",
+          "schema": {
+            "source": "LogicApp",
+            "name": "supplier-b-flatfile.xsd"
+          }
+        },
+        "runAfter": {}
+      },
+      "For_each_invoice": {
+        "type": "Foreach",
+        "foreach": "@xpath(xml(body('Decode_flat_file')), '//*[local-name()=\"Invoice\"]')",
+        "actions": {
+          "Map_to_standard_invoice": {
+            "type": "Xslt",
+            "inputs": {
+              "content": "@item()",
+              "map": {
+                "source": "LogicApp",
+                "name": "supplier-b-to-standard.xslt"
+              }
+            },
+            "runAfter": {}
+          },
+          "Validate_standard_invoice": {
+            "type": "XmlValidation",
+            "inputs": {
+              "content": "@body('Map_to_standard_invoice')",
+              "schema": {
+                "source": "LogicApp",
+                "name": "standard-invoice.xsd"
+              }
+            },
+            "runAfter": {
+              "Map_to_standard_invoice": [
+                "SUCCEEDED"
+              ]
+            }
+          }
+        },
+        "runAfter": {
+          "Decode_flat_file": [
+            "SUCCEEDED"
+          ]
+        }
+      }
+    },
+    "outputs": {}
+  },
+  "kind": "Stateful"
+}
