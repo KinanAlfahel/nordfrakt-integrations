@@ -1,0 +1,14 @@
+{
+  "rulesUrl": {
+    "type": "String",
+    "value": "http://nordfrakt.test:7072"
+  },
+  "registerUrl": {
+    "type": "String",
+    "value": "http://nordfrakt.test:8011"
+  },
+  "erpUrl": {
+    "type": "String",
+    "value": "http://nordfrakt.test:8010"
+  }
+}
