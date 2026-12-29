@@ -231,6 +231,77 @@
           ]
         }
       },
+      "Where_does_it_go": {
+        "type": "Switch",
+        "expression": "@variables('result')['status']",
+        "cases": {
+          "Rejected": {
+            "case": "rejected",
+            "actions": {
+              "Rejection_lines": {
+                "type": "Select",
+                "inputs": {
+                  "from": "@coalesce(variables('result')?['errors'], json('[]'))",
+                  "select": "@concat('- ', item()?['message'])"
+                },
+                "runAfter": {}
+              },
+              "Write_rejection_report": {
+                "type": "ServiceProvider",
+                "inputs": {
+                  "parameters": {
+                    "filePath": "/error/@{outputs('Read_invoice')['supplierId']}_@{uriComponent(outputs('Read_invoice')['invoiceNumber'])}.txt",
+                    "content": "@{concat('Invoice ', outputs('Read_invoice')['invoiceNumber'], ' from ', outputs('Read_invoice')['supplierId'], ' was rejected.', decodeUriComponent('%0A'), variables('result')?['reason'], decodeUriComponent('%0A'), decodeUriComponent('%0A'), join(body('Rejection_lines'), decodeUriComponent('%0A')))}",
+                    "overWriteFileIfExists": true
+                  },
+                  "serviceProviderConfiguration": {
+                    "connectionName": "Sftp",
+                    "operationId": "uploadFileContent",
+                    "serviceProviderId": "/serviceProviders/Sftp"
+                  }
+                },
+                "runAfter": {
+                  "Rejection_lines": [
+                    "SUCCEEDED"
+                  ]
+                }
+              }
+            }
+          },
+          "Failed": {
+            "case": "failed",
+            "actions": {
+              "Save_for_retry": {
+                "type": "ServiceProvider",
+                "inputs": {
+                  "parameters": {
+                    "filePath": "/retry/@{outputs('Read_invoice')['supplierId']}_@{uriComponent(outputs('Read_invoice')['invoiceNumber'])}.xml",
+                    "content": "@triggerBody()",
+                    "overWriteFileIfExists": true
+                  },
+                  "serviceProviderConfiguration": {
+                    "connectionName": "Sftp",
+                    "operationId": "uploadFileContent",
+                    "serviceProviderId": "/serviceProviders/Sftp"
+                  }
+                },
+                "runAfter": {}
+              }
+            }
+          }
+        },
+        "default": {
+          "actions": {}
+        },
+        "runAfter": {
+          "Are_the_rules_OK": [
+            "SUCCEEDED",
+            "FAILED",
+            "TIMEDOUT",
+            "SKIPPED"
+          ]
+        }
+      },
       "Answer": {
         "type": "Response",
         "kind": "Http",
@@ -242,11 +313,8 @@
           "body": "@setProperty(variables('result'), 'invoiceNumber', outputs('Read_invoice')['invoiceNumber'])"
         },
         "runAfter": {
-          "Are_the_rules_OK": [
-            "SUCCEEDED",
-            "FAILED",
-            "TIMEDOUT",
-            "SKIPPED"
+          "Where_does_it_go": [
+            "SUCCEEDED"
           ]
         }
       }

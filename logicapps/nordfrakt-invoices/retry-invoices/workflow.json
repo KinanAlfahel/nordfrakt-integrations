@@ -1,0 +1,129 @@
+{
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "triggers": {
+      "Every_2_minutes": {
+        "type": "Recurrence",
+        "recurrence": {
+          "frequency": "Minute",
+          "interval": 2
+        },
+        "runtimeConfiguration": {
+          "concurrency": {
+            "runs": 1
+          }
+        }
+      }
+    },
+    "actions": {
+      "List_waiting_invoices": {
+        "type": "ServiceProvider",
+        "inputs": {
+          "parameters": {
+            "folderPath": "/retry",
+            "filesOnly": true
+          },
+          "serviceProviderConfiguration": {
+            "connectionName": "Sftp",
+            "operationId": "listFolder",
+            "serviceProviderId": "/serviceProviders/Sftp"
+          }
+        },
+        "runAfter": {}
+      },
+      "For_each_waiting_invoice": {
+        "type": "Foreach",
+        "foreach": "@body('List_waiting_invoices')",
+        "actions": {
+          "Read_file": {
+            "type": "ServiceProvider",
+            "inputs": {
+              "parameters": {
+                "filePath": "/retry/@{item()?['name']}",
+                "inferContentType": true
+              },
+              "serviceProviderConfiguration": {
+                "connectionName": "Sftp",
+                "operationId": "getFileContent",
+                "serviceProviderId": "/serviceProviders/Sftp"
+              }
+            },
+            "runAfter": {}
+          },
+          "Process_invoice": {
+            "type": "Workflow",
+            "inputs": {
+              "host": {
+                "workflow": {
+                  "id": "process-invoice"
+                }
+              },
+              "headers": {
+                "Content-Type": "application/xml"
+              },
+              "body": "@body('Read_file')?['content']"
+            },
+            "runAfter": {
+              "Read_file": [
+                "SUCCEEDED"
+              ]
+            }
+          },
+          "Is_it_handled_now": {
+            "type": "If",
+            "expression": {
+              "and": [
+                {
+                  "not": {
+                    "equals": [
+                      "@body('Process_invoice')?['status']",
+                      "failed"
+                    ]
+                  }
+                }
+              ]
+            },
+            "actions": {
+              "Delete_from_retry": {
+                "type": "ServiceProvider",
+                "inputs": {
+                  "parameters": {
+                    "filePath": "/retry/@{item()?['name']}",
+                    "skipDelete": true
+                  },
+                  "serviceProviderConfiguration": {
+                    "connectionName": "Sftp",
+                    "operationId": "deleteFile",
+                    "serviceProviderId": "/serviceProviders/Sftp"
+                  }
+                },
+                "runAfter": {}
+              }
+            },
+            "else": {
+              "actions": {}
+            },
+            "runAfter": {
+              "Process_invoice": [
+                "SUCCEEDED"
+              ]
+            }
+          }
+        },
+        "runAfter": {
+          "List_waiting_invoices": [
+            "SUCCEEDED"
+          ]
+        },
+        "runtimeConfiguration": {
+          "concurrency": {
+            "repetitions": 1
+          }
+        }
+      }
+    },
+    "outputs": {}
+  },
+  "kind": "Stateful"
+}

@@ -25,62 +25,158 @@
       }
     },
     "actions": {
-      "Validate_supplier_invoice": {
-        "type": "XmlValidation",
-        "inputs": {
-          "content": "@triggerBody()?['content']",
-          "schema": {
-            "source": "LogicApp",
-            "name": "supplier-a-invoice.xsd"
+      "Handle_invoice": {
+        "type": "Scope",
+        "actions": {
+          "Validate_supplier_invoice": {
+            "type": "XmlValidation",
+            "inputs": {
+              "content": "@triggerBody()?['content']",
+              "schema": {
+                "source": "LogicApp",
+                "name": "supplier-a-invoice.xsd"
+              }
+            },
+            "runAfter": {}
+          },
+          "Map_to_standard_invoice": {
+            "type": "Xslt",
+            "inputs": {
+              "content": "@triggerBody()?['content']",
+              "map": {
+                "source": "LogicApp",
+                "name": "supplier-a-to-standard.xslt"
+              }
+            },
+            "runAfter": {
+              "Validate_supplier_invoice": [
+                "SUCCEEDED"
+              ]
+            }
+          },
+          "Validate_standard_invoice": {
+            "type": "XmlValidation",
+            "inputs": {
+              "content": "@body('Map_to_standard_invoice')",
+              "schema": {
+                "source": "LogicApp",
+                "name": "standard-invoice.xsd"
+              }
+            },
+            "runAfter": {
+              "Map_to_standard_invoice": [
+                "SUCCEEDED"
+              ]
+            }
+          },
+          "Process_invoice": {
+            "type": "Workflow",
+            "inputs": {
+              "host": {
+                "workflow": {
+                  "id": "process-invoice"
+                }
+              },
+              "headers": {
+                "Content-Type": "application/xml"
+              },
+              "body": "@body('Map_to_standard_invoice')"
+            },
+            "runAfter": {
+              "Validate_standard_invoice": [
+                "SUCCEEDED"
+              ]
+            }
           }
         },
         "runAfter": {}
       },
-      "Map_to_standard_invoice": {
-        "type": "Xslt",
+      "Failed_steps": {
+        "type": "Query",
         "inputs": {
-          "content": "@triggerBody()?['content']",
-          "map": {
-            "source": "LogicApp",
-            "name": "supplier-a-to-standard.xslt"
-          }
+          "from": "@result('Handle_invoice')",
+          "where": "@equals(item()?['status'], 'Failed')"
         },
         "runAfter": {
-          "Validate_supplier_invoice": [
+          "Handle_invoice": [
+            "FAILED",
+            "TIMEDOUT"
+          ]
+        }
+      },
+      "Error_lines": {
+        "type": "Select",
+        "inputs": {
+          "from": "@coalesce(first(body('Failed_steps'))?['outputs']?['body']?['errors'], first(body('Failed_steps'))?['outputs']?['errors'], createArray(coalesce(first(body('Failed_steps'))?['error'], json('{\"message\":\"Unknown error\"}'))))",
+          "select": "@concat('- ', coalesce(item()?['message'], string(item())))"
+        },
+        "runAfter": {
+          "Failed_steps": [
             "SUCCEEDED"
           ]
         }
       },
-      "Validate_standard_invoice": {
-        "type": "XmlValidation",
+      "Write_error_report": {
+        "type": "ServiceProvider",
         "inputs": {
-          "content": "@body('Map_to_standard_invoice')",
-          "schema": {
-            "source": "LogicApp",
-            "name": "standard-invoice.xsd"
+          "parameters": {
+            "filePath": "/error/supplier-a_@{triggerBody()?['fileMetadata']?['name']}.txt",
+            "content": "@{concat('File ', triggerBody()?['fileMetadata']?['name'], ' from supplier-a could not be processed.', decodeUriComponent('%0A'), 'Step: ', first(body('Failed_steps'))?['name'], decodeUriComponent('%0A'), decodeUriComponent('%0A'), join(body('Error_lines'), decodeUriComponent('%0A')))}",
+            "overWriteFileIfExists": true
+          },
+          "serviceProviderConfiguration": {
+            "connectionName": "Sftp",
+            "operationId": "uploadFileContent",
+            "serviceProviderId": "/serviceProviders/Sftp"
           }
         },
         "runAfter": {
-          "Map_to_standard_invoice": [
+          "Error_lines": [
             "SUCCEEDED"
           ]
         }
       },
-      "Process_invoice": {
-        "type": "Workflow",
+      "Archive_original_file": {
+        "type": "ServiceProvider",
         "inputs": {
-          "host": {
-            "workflow": {
-              "id": "process-invoice"
-            }
+          "parameters": {
+            "filePath": "/archive/supplier-a_@{utcNow('yyyyMMdd-HHmmss')}_@{triggerBody()?['fileMetadata']?['name']}",
+            "content": "@triggerBody()?['content']",
+            "overWriteFileIfExists": true
           },
-          "headers": {
-            "Content-Type": "application/xml"
-          },
-          "body": "@body('Map_to_standard_invoice')"
+          "serviceProviderConfiguration": {
+            "connectionName": "Sftp",
+            "operationId": "uploadFileContent",
+            "serviceProviderId": "/serviceProviders/Sftp"
+          }
         },
         "runAfter": {
-          "Validate_standard_invoice": [
+          "Handle_invoice": [
+            "SUCCEEDED",
+            "FAILED",
+            "TIMEDOUT"
+          ],
+          "Write_error_report": [
+            "SUCCEEDED",
+            "SKIPPED"
+          ]
+        }
+      },
+      "Delete_from_inbound": {
+        "type": "ServiceProvider",
+        "inputs": {
+          "parameters": {
+            "filePath": "@triggerBody()?['fileMetadata']?['path']",
+            "skipDelete": true
+          },
+          "serviceProviderConfiguration": {
+            "connectionName": "Sftp",
+            "operationId": "deleteFile",
+            "serviceProviderId": "/serviceProviders/Sftp"
+          }
+        },
+        "runAfter": {
+          "Archive_original_file": [
             "SUCCEEDED"
           ]
         }

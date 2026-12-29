@@ -34,6 +34,7 @@ jobs:
               "Workflows.WebhookRedirectHostUri" = "http://localhost:7071"
               "Workflows.receive-supplier-a.FlowState" = "Disabled"
               "Workflows.receive-supplier-b.FlowState" = "Disabled"
+              "Workflows.retry-invoices.FlowState" = "Disabled"
               Sftp_disableConnectionCache = "false"
               Sftp_sshHostAddress = "127.0.0.1"
               Sftp_username = "not-used"

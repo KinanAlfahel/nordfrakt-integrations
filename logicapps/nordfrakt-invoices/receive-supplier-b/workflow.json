@@ -40,47 +40,98 @@
         "type": "Foreach",
         "foreach": "@xpath(xml(body('Decode_flat_file')), '//*[local-name()=\"Invoice\"]')",
         "actions": {
-          "Map_to_standard_invoice": {
-            "type": "Xslt",
-            "inputs": {
-              "content": "@item()",
-              "map": {
-                "source": "LogicApp",
-                "name": "supplier-b-to-standard.xslt"
+          "Handle_invoice": {
+            "type": "Scope",
+            "actions": {
+              "Map_to_standard_invoice": {
+                "type": "Xslt",
+                "inputs": {
+                  "content": "@item()",
+                  "map": {
+                    "source": "LogicApp",
+                    "name": "supplier-b-to-standard.xslt"
+                  }
+                },
+                "runAfter": {}
+              },
+              "Validate_standard_invoice": {
+                "type": "XmlValidation",
+                "inputs": {
+                  "content": "@body('Map_to_standard_invoice')",
+                  "schema": {
+                    "source": "LogicApp",
+                    "name": "standard-invoice.xsd"
+                  }
+                },
+                "runAfter": {
+                  "Map_to_standard_invoice": [
+                    "SUCCEEDED"
+                  ]
+                }
+              },
+              "Process_invoice": {
+                "type": "Workflow",
+                "inputs": {
+                  "host": {
+                    "workflow": {
+                      "id": "process-invoice"
+                    }
+                  },
+                  "headers": {
+                    "Content-Type": "application/xml"
+                  },
+                  "body": "@body('Map_to_standard_invoice')"
+                },
+                "runAfter": {
+                  "Validate_standard_invoice": [
+                    "SUCCEEDED"
+                  ]
+                }
               }
             },
             "runAfter": {}
           },
-          "Validate_standard_invoice": {
-            "type": "XmlValidation",
+          "Failed_steps": {
+            "type": "Query",
             "inputs": {
-              "content": "@body('Map_to_standard_invoice')",
-              "schema": {
-                "source": "LogicApp",
-                "name": "standard-invoice.xsd"
-              }
+              "from": "@result('Handle_invoice')",
+              "where": "@equals(item()?['status'], 'Failed')"
             },
             "runAfter": {
-              "Map_to_standard_invoice": [
+              "Handle_invoice": [
+                "FAILED",
+                "TIMEDOUT"
+              ]
+            }
+          },
+          "Error_lines": {
+            "type": "Select",
+            "inputs": {
+              "from": "@coalesce(first(body('Failed_steps'))?['outputs']?['body']?['errors'], first(body('Failed_steps'))?['outputs']?['errors'], createArray(coalesce(first(body('Failed_steps'))?['error'], json('{\"message\":\"Unknown error\"}'))))",
+              "select": "@concat('- ', coalesce(item()?['message'], string(item())))"
+            },
+            "runAfter": {
+              "Failed_steps": [
                 "SUCCEEDED"
               ]
             }
           },
-          "Process_invoice": {
-            "type": "Workflow",
+          "Write_error_report": {
+            "type": "ServiceProvider",
             "inputs": {
-              "host": {
-                "workflow": {
-                  "id": "process-invoice"
-                }
+              "parameters": {
+                "filePath": "/error/supplier-b_@{uriComponent(xpath(xml(item()), 'string(//*[local-name()=\"InvoiceNumber\"])'))}.txt",
+                "content": "@{concat('Invoice ', xpath(xml(item()), 'string(//*[local-name()=\"InvoiceNumber\"])'), ' in file ', triggerBody()?['fileMetadata']?['name'], ' from supplier-b could not be processed.', decodeUriComponent('%0A'), 'Step: ', first(body('Failed_steps'))?['name'], decodeUriComponent('%0A'), decodeUriComponent('%0A'), join(body('Error_lines'), decodeUriComponent('%0A')))}",
+                "overWriteFileIfExists": true
               },
-              "headers": {
-                "Content-Type": "application/xml"
-              },
-              "body": "@body('Map_to_standard_invoice')"
+              "serviceProviderConfiguration": {
+                "connectionName": "Sftp",
+                "operationId": "uploadFileContent",
+                "serviceProviderId": "/serviceProviders/Sftp"
+              }
             },
             "runAfter": {
-              "Validate_standard_invoice": [
+              "Error_lines": [
                 "SUCCEEDED"
               ]
             }
@@ -88,6 +139,71 @@
         },
         "runAfter": {
           "Decode_flat_file": [
+            "SUCCEEDED"
+          ]
+        }
+      },
+      "Write_file_error_report": {
+        "type": "ServiceProvider",
+        "inputs": {
+          "parameters": {
+            "filePath": "/error/supplier-b_@{triggerBody()?['fileMetadata']?['name']}.txt",
+            "content": "@{concat('File ', triggerBody()?['fileMetadata']?['name'], ' from supplier-b could not be read.', decodeUriComponent('%0A'), decodeUriComponent('%0A'), '- ', coalesce(actions('Decode_flat_file')?['error']?['message'], 'Unknown error'))}",
+            "overWriteFileIfExists": true
+          },
+          "serviceProviderConfiguration": {
+            "connectionName": "Sftp",
+            "operationId": "uploadFileContent",
+            "serviceProviderId": "/serviceProviders/Sftp"
+          }
+        },
+        "runAfter": {
+          "Decode_flat_file": [
+            "FAILED",
+            "TIMEDOUT"
+          ]
+        }
+      },
+      "Archive_original_file": {
+        "type": "ServiceProvider",
+        "inputs": {
+          "parameters": {
+            "filePath": "/archive/supplier-b_@{utcNow('yyyyMMdd-HHmmss')}_@{triggerBody()?['fileMetadata']?['name']}",
+            "content": "@triggerBody()?['content']",
+            "overWriteFileIfExists": true
+          },
+          "serviceProviderConfiguration": {
+            "connectionName": "Sftp",
+            "operationId": "uploadFileContent",
+            "serviceProviderId": "/serviceProviders/Sftp"
+          }
+        },
+        "runAfter": {
+          "For_each_invoice": [
+            "SUCCEEDED",
+            "SKIPPED"
+          ],
+          "Write_file_error_report": [
+            "SUCCEEDED",
+            "SKIPPED"
+          ]
+        }
+      },
+      "Delete_from_inbound": {
+        "type": "ServiceProvider",
+        "inputs": {
+          "parameters": {
+            "filePath": "@triggerBody()?['fileMetadata']?['path']",
+            "skipDelete": true
+          },
+          "serviceProviderConfiguration": {
+            "connectionName": "Sftp",
+            "operationId": "deleteFile",
+            "serviceProviderId": "/serviceProviders/Sftp"
+          }
+        },
+        "runAfter": {
+          "Archive_original_file": [
             "SUCCEEDED"
           ]
         }
