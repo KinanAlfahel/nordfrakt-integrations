@@ -5,36 +5,61 @@ Classic BizTalk integration patterns rebuilt on Azure Logic Apps Standard.
 [![Tests](https://github.com/KinanAlfahel/nordfrakt-integrations/actions/workflows/tests.yml/badge.svg)](https://github.com/KinanAlfahel/nordfrakt-integrations/actions/workflows/tests.yml)
 [![Logic App test](https://github.com/KinanAlfahel/nordfrakt-integrations/actions/workflows/logic-app-test.yml/badge.svg)](https://github.com/KinanAlfahel/nordfrakt-integrations/actions/workflows/logic-app-test.yml)
 
-NordFrakt is a fictional Swedish logistics company. Two suppliers send invoices in completely different formats: one sends XML, the other a flat file with many invoices. The integration checks every invoice, translates it to one standard format and books it in the ERP. When something goes wrong, the supplier gets a report, or the invoice is tried again automatically.
+I built this personal project to show how classic BizTalk integration patterns work on Azure Logic Apps Standard.
 
-Every outside system is simulated and everything runs on one computer, so the project costs nothing to run.
+NordFrakt is a fictional Swedish logistics company. Two suppliers send invoices in completely different formats: one sends XML, the other a flat file with many invoices. The integration checks every invoice, translates it to one standard format and books it in the ERP. Invoices above 10,000 SEK also need a manager's approval, and if the manager says no, the booking is cancelled. Invalid invoices get an error report, and if a system is down, the invoice is tried again automatically.
+
+All outside systems are simulated, so anyone can run the project on their own computer at no cost.
 
 | Version | What it adds | Status |
 |---|---|---|
 | 1 | Receive pipelines, business rules, ERP booking, error handling and retries | Done |
-| 2 | Manager approval with a simulated digital ID, and undo of the ERP booking | Planned |
+| 2 | Manager approval with a simulated digital ID, and undo of the ERP booking | Done |
 | 3 | Bank payment (ISO 20022) and a receipt to the supplier | Planned |
 
 ## How it works
 
-![Version 1: an invoice file goes through a receive pipeline, a check of the business rules, a check in the company register and a booking in the ERP, and the original file is archived. Invoices that are not valid, break a rule or come from a company that is not active get a report in the error folder. If a system is down, the invoice waits in the retry folder.](docs/images/version-1.png)
+![Version 2: an invoice file goes through a receive pipeline, a check of the business rules, a check in the company register and a booking in the ERP, and the original file is archived. Invoices above 10,000 SEK then wait for a manager to approve them with a simulated digital ID. If the manager rejects the invoice or does not answer, the booking is undone and a report is written. Invoices that are not valid, break a rule or come from a company that is not active also get a report. If a system is down, the invoice waits in the retry folder.](docs/images/version-2.png)
 
-There are four workflows:
+There are five workflows:
 
 | Workflow | What it does |
 |---|---|
 | `receive-supplier-a` | Picks up an XML file, validates it and maps it to the standard invoice |
 | `receive-supplier-b` | Decodes a flat file, splits it into single invoices and maps each one |
 | `process-invoice` | The main orchestration: business rules, company register, ERP |
+| `approve-invoice` | Waits for the manager's answer, and cancels the ERP booking if it is not approved |
 | `retry-invoices` | Every 2 minutes, tries the invoices that failed because a system was down |
-
-`callback-test` is a small extra workflow that proves the pause and callback pattern for version 2.
 
 ### The receive pipelines
 
 ![Receive pipelines: supplier A's XML is validated, mapped to the standard invoice and validated again. Supplier B's flat file is decoded, split into single invoices, mapped and validated. Both continue to the main orchestration.](docs/images/receive-pipelines.png)
 
 Both pipelines end in the same standard invoice, so the orchestration never needs to know which supplier sent it. A new supplier needs its own schema, map and pipeline, but the orchestration, the rules and the ERP stay the same.
+
+### Schemas
+
+| Schema | Describes | Used in |
+|---|---|---|
+| `supplier-a-invoice.xsd` | Supplier A's XML invoice | `receive-supplier-a` |
+| `supplier-b-flatfile.xsd` | Supplier B's flat file, with flat file annotations | `receive-supplier-b` |
+| `standard-invoice.xsd` | The standard invoice that both suppliers are mapped to | Both receive workflows |
+
+### Maps
+
+| Map | From | To | Used in |
+|---|---|---|---|
+| `supplier-a-to-standard.xslt` | Supplier A's XML | Standard invoice | `receive-supplier-a` |
+| `supplier-b-to-standard.xslt` | Supplier B's decoded flat file | Standard invoice | `receive-supplier-b` |
+
+### The approval
+
+After an invoice above 10,000 SEK is booked, `process-invoice` starts `approve-invoice`. That workflow sends the invoice to the approvals page and pauses until a manager approves or rejects it, for up to two days.
+
+- **Approved:** the booking stays.
+- **Rejected or no answer:** the booking is cancelled in the ERP, and `/error` gets a report that says who decided.
+
+The digital ID is simulated: the manager picks a name from a list. A real one would prove who is signing.
 
 ### When something goes wrong
 
@@ -44,6 +69,8 @@ Both pipelines end in the same standard invoice, so the orchestration never need
 | The invoice breaks a business rule, or the company is not active | Report in `/error` with **all** the reasons |
 | One invoice in supplier B's file is bad | Report for that invoice. The others are booked |
 | A system is down | The orchestration tries 5 times. Then the invoice waits in `/retry` until the system is back |
+| The manager rejects the invoice, or does not answer in two days | The ERP booking is cancelled. Report in `/error` |
+| The approval cannot be started | The ERP booking is cancelled, and the invoice waits in `/retry` |
 | The same invoice arrives twice | The ERP answers "already booked", so it is never booked twice |
 
 A report looks like this:
@@ -72,8 +99,8 @@ The original file always moves to `/archive`.
 | Scope with exception handler | Scope with "run after" steps |
 | Suspended messages | `/error` with a report, `/retry` with automatic retries |
 | Binding file and SSO configuration | `connections.json`, `parameters.json` and app settings |
-| Correlation set | HTTP Webhook action, proved in `callback-test`, used in version 2 |
-| Compensating transaction | Version 2: the simulated ERP can already cancel a booking |
+| Correlation set | HTTP Webhook action: `approve-invoice` waits, and the answer finds the right run |
+| Compensating transaction | The ERP booking is cancelled if the approval is rejected, not answered or cannot be started |
 
 ## Technology
 
@@ -115,13 +142,15 @@ You need Windows, Docker Desktop, VS Code with the **Azure Logic Apps (Standard)
    | Test the orchestration | Booked, already booked, rejected, and ERP down |
    | Test all errors | Error reports, retries after an outage, and the archive |
 
+Invoices above 10,000 SEK wait for you at http://localhost:8020, where you can approve or reject them.
+
 You can look in the ERP at http://localhost:8010/docs and in the company register at http://localhost:8011/docs.
 
 ## Automatic tests
 
 ![GitHub Actions: every push runs the C# and Python tests. A push to main also starts the real Logic App, approves one invoice and rejects another. A release step is planned.](docs/images/ci-cd.png)
 
-GitHub Actions starts the real Logic App on a Windows machine, but without an SFTP server. The three tests with supplier files therefore run locally for now.
+GitHub Actions starts the real Logic App on a Windows machine. It approves one invoice and rejects another, and checks in the ERP that the first is still booked and the second is cancelled. There is no SFTP server on that machine. The three tests with supplier files therefore run locally for now.
 
 ## Design decisions
 
@@ -133,7 +162,8 @@ GitHub Actions starts the real Logic App on a Windows machine, but without an SF
 
 ## What I would add in production
 
-- A limit on the number of retries, and an alert when an invoice is stuck
+- A limit on the number of retries, and an alert when an invoice is stuck or a booking could not be cancelled
+- A real digital ID, and approvals saved in a database. Now the page forgets them when it restarts
 - Key Vault and managed identities instead of passwords in app settings
 - Tracked properties, to search for an invoice number across all runs
 - Separate test and production environments, with an approval before each release
