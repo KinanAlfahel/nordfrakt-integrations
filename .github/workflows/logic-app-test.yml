@@ -50,12 +50,15 @@ jobs:
           $env:PORT = "8020"
           $env:LOGIC_APP_HOST = "127.0.0.1"
           Start-Process cmd "/c python infra\receiver\server.py > $logs\receiver.log 2>&1"
+          python -m pip install -r services\requirements.txt
+          Start-Process cmd "/c python -m uvicorn main:app --app-dir services\erp --port 8010 > $logs\erp.log 2>&1"
 
       - name: Approve one invoice and reject another
         run: |
-          $api = "http://localhost:7071/runtime/webhooks/workflow/api/management/workflows/callback-test"
+          $api = "http://localhost:7071/runtime/webhooks/workflow/api/management/workflows/approve-invoice"
           $v = "api-version=2019-10-01-edge-preview"
           $page = "http://localhost:8020"
+          $erp = "http://localhost:8010/invoices"
 
           function Wait-For($what, $seconds, [scriptblock]$check) {
             $end = (Get-Date).AddSeconds($seconds)
@@ -67,30 +70,44 @@ jobs:
           }
 
           $start = Wait-For "the Logic App to start" 600 {
-            (Invoke-RestMethod -Method Post "$api/triggers/Start_request/listCallbackUrl?$v").value
+            (Invoke-RestMethod -Method Post "$api/triggers/When_an_HTTP_request_is_received/listCallbackUrl?$v").value
           }
           "The Logic App is running"
 
-          foreach ($test in @(@("approved", "Approved"), @("rejected", "Rejected"))) {
-            $decision, $branch = $test
-            $run = @((Invoke-WebRequest -Method Post $start).Headers["x-ms-workflow-run-id"])[0]
+          foreach ($test in @(@("approved", "booked"), @("rejected", "cancelled"))) {
+            $decision, $expected = $test
+            $invoice = @{
+              invoiceNumber = "CI-$decision"
+              supplierId = "supplier-a"
+              supplierName = "Test Supplier"
+              organisationNumber = "550199-0013"
+              dueDate = "2027-02-03"
+              currency = "SEK"
+              totalToPay = "12240.00"
+            }
+            $booking = Invoke-RestMethod -Method Post $erp -ContentType "application/json" -Body ($invoice | ConvertTo-Json)
+            $invoice.bookingId = $booking.bookingId
+            $run = @((Invoke-WebRequest -Method Post $start -ContentType "application/json" -Body ($invoice | ConvertTo-Json)).Headers["x-ms-workflow-run-id"])[0]
+
             $id = Wait-For "the invoice on the approvals page" 90 {
               [regex]::Match((Invoke-WebRequest $page).Content, 'name="id" value="([0-9a-f]{32})"').Groups[1].Value
             }
-            Invoke-WebRequest -Method Post "$page/decide" -Body @{ id = $id; decision = $decision } | Out-Null
-            $status = Wait-For "the run to finish" 90 {
-              $s = (Invoke-RestMethod "$api/runs/${run}?$v").properties.status
-              if ($s -notin "Running", "Waiting") { $s }
-            }
-            $step = (Invoke-RestMethod "$api/runs/$run/actions/${branch}?$v").properties.status
-            "$decision -> run: $status, branch ${branch}: $step"
-            if ($status -ne "Succeeded" -or $step -ne "Succeeded") { throw "The $decision test failed" }
+            Invoke-WebRequest -Method Post "$page/decide" -Body @{ id = $id; decision = $decision; manager = "Anna Test" } | Out-Null
+
+            # The report after a rejection needs SFTP, which isn't on this machine, so the test looks at the step before it.
+            $step = if ($decision -eq "approved") { "Approved" } else { "Cancel_ERP_booking" }
+            Wait-For "the step $step" 90 {
+              (Invoke-RestMethod "$api/runs/$run/actions/${step}?$v").properties.status -eq "Succeeded"
+            } | Out-Null
+            $status = ((Invoke-RestMethod $erp) | Where-Object bookingId -eq $booking.bookingId).status
+            "$decision -> the booking is $status"
+            if ($status -ne $expected) { throw "Expected the booking to be $expected" }
           }
 
       - name: Show the logs
         if: always()
         run: |
-          foreach ($log in "func", "receiver", "azurite") {
+          foreach ($log in "func", "receiver", "erp", "azurite") {
             "=== $log"
             Get-Content "logs\$log.log" -Tail 60 -ErrorAction SilentlyContinue
           }
