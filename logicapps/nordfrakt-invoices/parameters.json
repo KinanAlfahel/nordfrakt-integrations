@@ -10,5 +10,13 @@
   "erpUrl": {
     "type": "String",
     "value": "http://nordfrakt.test:8010"
+  },
+  "approvalsUrl": {
+    "type": "String",
+    "value": "http://nordfrakt.test:8020"
+  },
+  "approvalLimitSek": {
+    "type": "Int",
+    "value": 10000
   }
 }

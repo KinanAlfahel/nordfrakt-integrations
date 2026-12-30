@@ -1,0 +1,111 @@
+{
+    "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "actions": {
+            "Response": {
+                "type": "Response",
+                "kind": "Http",
+                "inputs": {
+                    "statusCode": 200
+                },
+                "runAfter": {}
+            },
+            "Wait_for_manager": {
+                "type": "HttpWebhook",
+                "inputs": {
+                    "subscribe": {
+                        "method": "POST",
+                        "uri": "@{parameters('approvalsUrl')}/approvals",
+                        "body": {
+                            "invoiceNumber": "@{triggerBody()?['invoiceNumber']}",
+                            "supplierName": "@{triggerBody()?['supplierName']}",
+                            "dueDate": "@{triggerBody()?['dueDate']}",
+                            "currency": "@{triggerBody()?['currency']}",
+                            "totalToPay": "@{triggerBody()?['totalToPay']}",
+                            "callbackUrl": "@{listCallbackUrl()}"
+                        }
+                    }
+                },
+                "runAfter": {
+                    "Response": [
+                        "SUCCEEDED"
+                    ]
+                },
+                "limit": {
+                    "timeout": "P2D"
+                }
+            },
+            "Is_it_approved": {
+                "type": "If",
+                "expression": {
+                    "and": [
+                        {
+                            "equals": [
+                                "@body('Wait_for_manager')?['decision']",
+                                "approved"
+                            ]
+                        }
+                    ]
+                },
+                "actions": {
+                    "Approved": {
+                        "type": "Compose",
+                        "inputs": "The booking stays"
+                    }
+                },
+                "else": {
+                    "actions": {
+                        "Cancel_ERP_booking": {
+                            "type": "Http",
+                            "inputs": {
+                                "uri": "@{parameters('erpUrl')}/invoices/@{triggerBody()?['bookingId']}/cancel",
+                                "method": "POST"
+                            },
+                            "runtimeConfiguration": {
+                                "contentTransfer": {
+                                    "transferMode": "Chunked"
+                                }
+                            }
+                        },
+                        "Write_report": {
+                            "type": "ServiceProvider",
+                            "inputs": {
+                                "parameters": {
+                                    "filePath": "/error/@{triggerBody()?['supplierId']}_@{uriComponent(triggerBody()?['invoiceNumber'])}.txt",
+                                    "overWriteFileIfExists": true,
+                                    "content": "Invoice @{triggerBody()?['invoiceNumber']} was not approved.\nDecision: @{coalesce(body('Wait_for_manager')?['decision'], 'no answer')}\nSigned by: @{coalesce(body('Wait_for_manager')?['signedBy'], 'nobody')}\n\nThe ERP booking @{triggerBody()?['bookingId']} is cancelled."
+                                },
+                                "serviceProviderConfiguration": {
+                                    "connectionName": "Sftp",
+                                    "operationId": "uploadFileContent",
+                                    "serviceProviderId": "/serviceProviders/Sftp"
+                                }
+                            },
+                            "runAfter": {
+                                "Cancel_ERP_booking": [
+                                    "SUCCEEDED"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "runAfter": {
+                    "Wait_for_manager": [
+                        "SUCCEEDED",
+                        "FAILED",
+                        "TIMEDOUT"
+                    ]
+                }
+            }
+        },
+        "outputs": {},
+        "triggers": {
+            "When_an_HTTP_request_is_received": {
+                "type": "Request",
+                "kind": "Http"
+            }
+        }
+    },
+    "kind": "Stateful"
+}

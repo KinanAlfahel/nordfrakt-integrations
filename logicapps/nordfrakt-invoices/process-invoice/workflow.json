@@ -1,325 +1,391 @@
 {
-  "definition": {
-    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
-    "contentVersion": "1.0.0.0",
-    "triggers": {
-      "When_an_invoice_is_received": {
-        "type": "Request",
-        "kind": "Http"
-      }
-    },
-    "actions": {
-      "Read_invoice": {
-        "type": "Compose",
-        "inputs": {
-          "invoiceNumber": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"InvoiceNumber\"])')}",
-          "supplierId": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"SupplierId\"])')}",
-          "organisationNumber": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"OrganisationNumber\"])')}",
-          "dueDate": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"DueDate\"])')}",
-          "currency": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"Currency\"])')}",
-          "totalToPay": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"TotalToPay\"])')}"
-        },
-        "runAfter": {}
-      },
-      "Start_result": {
-        "type": "InitializeVariable",
-        "inputs": {
-          "variables": [
-            {
-              "name": "result",
-              "type": "object",
-              "value": {
-                "status": "failed",
-                "reason": "The business rules could not be checked."
-              }
+    "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "triggers": {
+            "When_an_invoice_is_received": {
+                "type": "Request",
+                "kind": "Http"
             }
-          ]
-        },
-        "runAfter": {
-          "Read_invoice": [
-            "SUCCEEDED"
-          ]
-        }
-      },
-      "Check_rules": {
-        "type": "Http",
-        "inputs": {
-          "method": "POST",
-          "uri": "@{parameters('rulesUrl')}/api/invoice-rules",
-          "headers": {
-            "Content-Type": "application/xml"
-          },
-          "body": "@triggerBody()",
-          "retryPolicy": {
-            "type": "exponential",
-            "count": 4,
-            "interval": "PT5S"
-          }
-        },
-        "runAfter": {
-          "Start_result": [
-            "SUCCEEDED"
-          ]
-        }
-      },
-      "Are_the_rules_OK": {
-        "type": "If",
-        "expression": {
-          "and": [
-            {
-              "equals": [
-                "@body('Check_rules')?['approved']",
-                true
-              ]
-            }
-          ]
         },
         "actions": {
-          "Check_company": {
-            "type": "Http",
-            "inputs": {
-              "method": "GET",
-              "uri": "@{parameters('registerUrl')}/companies/@{outputs('Read_invoice')['organisationNumber']}",
-              "retryPolicy": {
-                "type": "exponential",
-                "count": 4,
-                "interval": "PT5S"
-              }
-            },
-            "runAfter": {}
-          },
-          "Is_the_company_active": {
-            "type": "If",
-            "expression": {
-              "and": [
-                {
-                  "equals": [
-                    "@outputs('Check_company')?['statusCode']",
-                    200
-                  ]
+            "Read_invoice": {
+                "type": "Compose",
+                "inputs": {
+                    "invoiceNumber": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"InvoiceNumber\"])')}",
+                    "supplierId": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"SupplierId\"])')}",
+                    "organisationNumber": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"OrganisationNumber\"])')}",
+                    "dueDate": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"DueDate\"])')}",
+                    "currency": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"Currency\"])')}",
+                    "totalToPay": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"TotalToPay\"])')}"
                 },
-                {
-                  "equals": [
-                    "@body('Check_company')?['active']",
-                    true
-                  ]
-                }
-              ]
+                "runAfter": {}
             },
-            "actions": {
-              "Book_in_ERP": {
+            "Start_result": {
+                "type": "InitializeVariable",
+                "inputs": {
+                    "variables": [
+                        {
+                            "name": "result",
+                            "type": "object",
+                            "value": {
+                                "status": "failed",
+                                "reason": "The business rules could not be checked."
+                            }
+                        }
+                    ]
+                },
+                "runAfter": {
+                    "Read_invoice": [
+                        "SUCCEEDED"
+                    ]
+                }
+            },
+            "Check_rules": {
                 "type": "Http",
                 "inputs": {
-                  "method": "POST",
-                  "uri": "@{parameters('erpUrl')}/invoices",
-                  "headers": {
-                    "Content-Type": "application/json"
-                  },
-                  "body": "@outputs('Read_invoice')",
-                  "retryPolicy": {
-                    "type": "exponential",
-                    "count": 4,
-                    "interval": "PT5S"
-                  }
-                },
-                "runAfter": {}
-              },
-              "What_did_the_ERP_say": {
-                "type": "Switch",
-                "expression": "@coalesce(outputs('Book_in_ERP')?['statusCode'], 0)",
-                "cases": {
-                  "Booked": {
-                    "case": 201,
-                    "actions": {
-                      "Result_booked": {
-                        "type": "SetVariable",
-                        "inputs": {
-                          "name": "result",
-                          "value": {
-                            "status": "booked",
-                            "bookingId": "@{body('Book_in_ERP')?['bookingId']}"
-                          }
-                        },
-                        "runAfter": {}
-                      }
+                    "uri": "@{parameters('rulesUrl')}/api/invoice-rules",
+                    "method": "POST",
+                    "headers": {
+                        "Content-Type": "application/xml"
+                    },
+                    "body": "@triggerBody()",
+                    "retryPolicy": {
+                        "type": "exponential",
+                        "count": 4,
+                        "interval": "PT5S"
                     }
-                  },
-                  "Already_booked": {
-                    "case": 409,
-                    "actions": {
-                      "Result_already_booked": {
-                        "type": "SetVariable",
-                        "inputs": {
-                          "name": "result",
-                          "value": {
-                            "status": "already-booked",
-                            "bookingId": "@{body('Book_in_ERP')?['detail']?['bookingId']}"
-                          }
-                        },
-                        "runAfter": {}
-                      }
-                    }
-                  }
                 },
-                "default": {
-                  "actions": {
-                    "Result_ERP_failed": {
-                      "type": "SetVariable",
-                      "inputs": {
-                        "name": "result",
-                        "value": {
-                          "status": "failed",
-                          "reason": "The ERP could not book the invoice."
+                "runAfter": {
+                    "Start_result": [
+                        "SUCCEEDED"
+                    ]
+                }
+            },
+            "Are_the_rules_OK": {
+                "type": "If",
+                "expression": {
+                    "and": [
+                        {
+                            "equals": [
+                                "@body('Check_rules')?['approved']",
+                                true
+                            ]
                         }
-                      },
-                      "runAfter": {}
+                    ]
+                },
+                "actions": {
+                    "Check_company": {
+                        "type": "Http",
+                        "inputs": {
+                            "uri": "@{parameters('registerUrl')}/companies/@{outputs('Read_invoice')['organisationNumber']}",
+                            "method": "GET",
+                            "retryPolicy": {
+                                "type": "exponential",
+                                "count": 4,
+                                "interval": "PT5S"
+                            }
+                        }
+                    },
+                    "Is_the_company_active": {
+                        "type": "If",
+                        "expression": {
+                            "and": [
+                                {
+                                    "equals": [
+                                        "@outputs('Check_company')?['statusCode']",
+                                        200
+                                    ]
+                                },
+                                {
+                                    "equals": [
+                                        "@body('Check_company')?['active']",
+                                        true
+                                    ]
+                                }
+                            ]
+                        },
+                        "actions": {
+                            "Book_in_ERP": {
+                                "type": "Http",
+                                "inputs": {
+                                    "uri": "@{parameters('erpUrl')}/invoices",
+                                    "method": "POST",
+                                    "headers": {
+                                        "Content-Type": "application/json"
+                                    },
+                                    "body": "@outputs('Read_invoice')",
+                                    "retryPolicy": {
+                                        "type": "exponential",
+                                        "count": 4,
+                                        "interval": "PT5S"
+                                    }
+                                }
+                            },
+                            "What_did_the_ERP_say": {
+                                "type": "Switch",
+                                "expression": "@coalesce(outputs('Book_in_ERP')?['statusCode'], 0)",
+                                "default": {
+                                    "actions": {
+                                        "Result_ERP_failed": {
+                                            "type": "SetVariable",
+                                            "inputs": {
+                                                "name": "result",
+                                                "value": {
+                                                    "status": "failed",
+                                                    "reason": "The ERP could not book the invoice."
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "cases": {
+                                    "Booked": {
+                                        "actions": {
+                                            "Result_booked": {
+                                                "type": "SetVariable",
+                                                "inputs": {
+                                                    "name": "result",
+                                                    "value": {
+                                                        "status": "booked",
+                                                        "bookingId": "@{body('Book_in_ERP')?['bookingId']}"
+                                                    }
+                                                }
+                                            },
+                                            "Does_it_need_approval": {
+                                                "type": "If",
+                                                "expression": {
+                                                    "and": [
+                                                        {
+                                                            "equals": [
+                                                                "@bool(xpath(xml(triggerBody()), concat('string(number(//*[local-name()=\"TotalToPay\"]) > ', string(parameters('approvalLimitSek')), ')')))",
+                                                                true
+                                                            ]
+                                                        }
+                                                    ]
+                                                },
+                                                "actions": {
+                                                    "Start_approval": {
+                                                        "type": "Workflow",
+                                                        "inputs": {
+                                                            "host": {
+                                                                "workflow": {
+                                                                    "id": "approve-invoice"
+                                                                }
+                                                            },
+                                                            "body": {
+                                                                "invoiceNumber": "@{outputs('Read_invoice')['invoiceNumber']}",
+                                                                "supplierId": "@{outputs('Read_invoice')['supplierId']}",
+                                                                "supplierName": "@{xpath(xml(triggerBody()), 'string(//*[local-name()=\"Name\"])')}",
+                                                                "dueDate": "@{outputs('Read_invoice')['dueDate']}",
+                                                                "currency": "@{outputs('Read_invoice')['currency']}",
+                                                                "totalToPay": "@{outputs('Read_invoice')['totalToPay']}",
+                                                                "bookingId": "@{body('Book_in_ERP')?['bookingId']}"
+                                                            }
+                                                        }
+                                                    },
+                                                    "Undo_booking": {
+                                                        "type": "Http",
+                                                        "inputs": {
+                                                            "uri": "@{parameters('erpUrl')}/invoices/@{body('Book_in_ERP')?['bookingId']}/cancel",
+                                                            "method": "POST"
+                                                        },
+                                                        "runAfter": {
+                                                            "Start_approval": [
+                                                                "FAILED",
+                                                                "TIMEDOUT"
+                                                            ]
+                                                        },
+                                                        "runtimeConfiguration": {
+                                                            "contentTransfer": {
+                                                                "transferMode": "Chunked"
+                                                            }
+                                                        }
+                                                    },
+                                                    "Result_approval_not_started": {
+                                                        "type": "SetVariable",
+                                                        "inputs": {
+                                                            "name": "result",
+                                                            "value": {
+                                                                "status": "failed",
+                                                                "reason": "The approval could not be started."
+                                                            }
+                                                        },
+                                                        "runAfter": {
+                                                            "Undo_booking": [
+                                                                "SUCCEEDED"
+                                                            ]
+                                                        }
+                                                    }
+                                                },
+                                                "else": {
+                                                    "actions": {}
+                                                },
+                                                "runAfter": {
+                                                    "Result_booked": [
+                                                        "SUCCEEDED"
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        "case": 201
+                                    },
+                                    "Already_booked": {
+                                        "actions": {
+                                            "Result_already_booked": {
+                                                "type": "SetVariable",
+                                                "inputs": {
+                                                    "name": "result",
+                                                    "value": {
+                                                        "status": "already-booked",
+                                                        "bookingId": "@{body('Book_in_ERP')?['detail']?['bookingId']}"
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "case": 409
+                                    }
+                                },
+                                "runAfter": {
+                                    "Book_in_ERP": [
+                                        "SUCCEEDED",
+                                        "FAILED",
+                                        "TIMEDOUT"
+                                    ]
+                                }
+                            }
+                        },
+                        "else": {
+                            "actions": {
+                                "Result_company_not_OK": {
+                                    "type": "SetVariable",
+                                    "inputs": {
+                                        "name": "result",
+                                        "value": {
+                                            "status": "@{if(contains(createArray(200, 404), coalesce(outputs('Check_company')?['statusCode'], 0)), 'rejected', 'failed')}",
+                                            "reason": "@{if(equals(outputs('Check_company')?['statusCode'], 200), 'The supplier is not an active company.', if(equals(outputs('Check_company')?['statusCode'], 404), 'The supplier is not in the company register.', 'The company register could not be reached.'))}"
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "runAfter": {
+                            "Check_company": [
+                                "SUCCEEDED",
+                                "FAILED",
+                                "TIMEDOUT"
+                            ]
+                        }
                     }
-                  }
+                },
+                "else": {
+                    "actions": {
+                        "Result_rules_broken": {
+                            "type": "SetVariable",
+                            "inputs": {
+                                "name": "result",
+                                "value": {
+                                    "status": "rejected",
+                                    "reason": "The invoice breaks the business rules.",
+                                    "errors": "@body('Check_rules')?['errors']"
+                                }
+                            }
+                        }
+                    }
                 },
                 "runAfter": {
-                  "Book_in_ERP": [
-                    "SUCCEEDED",
-                    "FAILED",
-                    "TIMEDOUT"
-                  ]
+                    "Check_rules": [
+                        "SUCCEEDED"
+                    ]
                 }
-              }
             },
-            "else": {
-              "actions": {
-                "Result_company_not_OK": {
-                  "type": "SetVariable",
-                  "inputs": {
-                    "name": "result",
-                    "value": {
-                      "status": "@{if(contains(createArray(200, 404), coalesce(outputs('Check_company')?['statusCode'], 0)), 'rejected', 'failed')}",
-                      "reason": "@{if(equals(outputs('Check_company')?['statusCode'], 200), 'The supplier is not an active company.', if(equals(outputs('Check_company')?['statusCode'], 404), 'The supplier is not in the company register.', 'The company register could not be reached.'))}"
-                    }
-                  },
-                  "runAfter": {}
-                }
-              }
-            },
-            "runAfter": {
-              "Check_company": [
-                "SUCCEEDED",
-                "FAILED",
-                "TIMEDOUT"
-              ]
-            }
-          }
-        },
-        "else": {
-          "actions": {
-            "Result_rules_broken": {
-              "type": "SetVariable",
-              "inputs": {
-                "name": "result",
-                "value": {
-                  "status": "rejected",
-                  "reason": "The invoice breaks the business rules.",
-                  "errors": "@body('Check_rules')?['errors']"
-                }
-              },
-              "runAfter": {}
-            }
-          }
-        },
-        "runAfter": {
-          "Check_rules": [
-            "SUCCEEDED"
-          ]
-        }
-      },
-      "Where_does_it_go": {
-        "type": "Switch",
-        "expression": "@variables('result')['status']",
-        "cases": {
-          "Rejected": {
-            "case": "rejected",
-            "actions": {
-              "Rejection_lines": {
-                "type": "Select",
-                "inputs": {
-                  "from": "@coalesce(variables('result')?['errors'], json('[]'))",
-                  "select": "@concat('- ', item()?['message'])"
+            "Where_does_it_go": {
+                "type": "Switch",
+                "expression": "@variables('result')['status']",
+                "default": {
+                    "actions": {}
                 },
-                "runAfter": {}
-              },
-              "Write_rejection_report": {
-                "type": "ServiceProvider",
-                "inputs": {
-                  "parameters": {
-                    "filePath": "/error/@{outputs('Read_invoice')['supplierId']}_@{uriComponent(outputs('Read_invoice')['invoiceNumber'])}.txt",
-                    "content": "@{concat('Invoice ', outputs('Read_invoice')['invoiceNumber'], ' from ', outputs('Read_invoice')['supplierId'], ' was rejected.', decodeUriComponent('%0A'), variables('result')?['reason'], decodeUriComponent('%0A'), decodeUriComponent('%0A'), join(body('Rejection_lines'), decodeUriComponent('%0A')))}",
-                    "overWriteFileIfExists": true
-                  },
-                  "serviceProviderConfiguration": {
-                    "connectionName": "Sftp",
-                    "operationId": "uploadFileContent",
-                    "serviceProviderId": "/serviceProviders/Sftp"
-                  }
+                "cases": {
+                    "Rejected": {
+                        "actions": {
+                            "Rejection_lines": {
+                                "type": "Select",
+                                "inputs": {
+                                    "from": "@coalesce(variables('result')?['errors'], json('[]'))",
+                                    "select": "@concat('- ', item()?['message'])"
+                                }
+                            },
+                            "Write_rejection_report": {
+                                "type": "ServiceProvider",
+                                "inputs": {
+                                    "parameters": {
+                                        "filePath": "/error/@{outputs('Read_invoice')['supplierId']}_@{uriComponent(outputs('Read_invoice')['invoiceNumber'])}.txt",
+                                        "overWriteFileIfExists": true,
+                                        "content": "@{concat('Invoice ', outputs('Read_invoice')['invoiceNumber'], ' from ', outputs('Read_invoice')['supplierId'], ' was rejected.', decodeUriComponent('%0A'), variables('result')?['reason'], decodeUriComponent('%0A'), decodeUriComponent('%0A'), join(body('Rejection_lines'), decodeUriComponent('%0A')))}"
+                                    },
+                                    "serviceProviderConfiguration": {
+                                        "connectionName": "Sftp",
+                                        "operationId": "uploadFileContent",
+                                        "serviceProviderId": "/serviceProviders/Sftp"
+                                    }
+                                },
+                                "runAfter": {
+                                    "Rejection_lines": [
+                                        "SUCCEEDED"
+                                    ]
+                                }
+                            }
+                        },
+                        "case": "rejected"
+                    },
+                    "Failed": {
+                        "actions": {
+                            "Save_for_retry": {
+                                "type": "ServiceProvider",
+                                "inputs": {
+                                    "parameters": {
+                                        "filePath": "/retry/@{outputs('Read_invoice')['supplierId']}_@{uriComponent(outputs('Read_invoice')['invoiceNumber'])}.xml",
+                                        "overWriteFileIfExists": true,
+                                        "content": "@triggerBody()"
+                                    },
+                                    "serviceProviderConfiguration": {
+                                        "connectionName": "Sftp",
+                                        "operationId": "uploadFileContent",
+                                        "serviceProviderId": "/serviceProviders/Sftp"
+                                    }
+                                }
+                            }
+                        },
+                        "case": "failed"
+                    }
                 },
                 "runAfter": {
-                  "Rejection_lines": [
-                    "SUCCEEDED"
-                  ]
+                    "Are_the_rules_OK": [
+                        "SUCCEEDED",
+                        "FAILED",
+                        "TIMEDOUT",
+                        "SKIPPED"
+                    ]
                 }
-              }
-            }
-          },
-          "Failed": {
-            "case": "failed",
-            "actions": {
-              "Save_for_retry": {
-                "type": "ServiceProvider",
+            },
+            "Answer": {
+                "type": "Response",
+                "kind": "Http",
                 "inputs": {
-                  "parameters": {
-                    "filePath": "/retry/@{outputs('Read_invoice')['supplierId']}_@{uriComponent(outputs('Read_invoice')['invoiceNumber'])}.xml",
-                    "content": "@triggerBody()",
-                    "overWriteFileIfExists": true
-                  },
-                  "serviceProviderConfiguration": {
-                    "connectionName": "Sftp",
-                    "operationId": "uploadFileContent",
-                    "serviceProviderId": "/serviceProviders/Sftp"
-                  }
+                    "statusCode": 200,
+                    "headers": {
+                        "Content-Type": "application/json"
+                    },
+                    "body": "@setProperty(variables('result'), 'invoiceNumber', outputs('Read_invoice')['invoiceNumber'])"
                 },
-                "runAfter": {}
-              }
+                "runAfter": {
+                    "Where_does_it_go": [
+                        "SUCCEEDED"
+                    ]
+                }
             }
-          }
         },
-        "default": {
-          "actions": {}
-        },
-        "runAfter": {
-          "Are_the_rules_OK": [
-            "SUCCEEDED",
-            "FAILED",
-            "TIMEDOUT",
-            "SKIPPED"
-          ]
-        }
-      },
-      "Answer": {
-        "type": "Response",
-        "kind": "Http",
-        "inputs": {
-          "statusCode": 200,
-          "headers": {
-            "Content-Type": "application/json"
-          },
-          "body": "@setProperty(variables('result'), 'invoiceNumber', outputs('Read_invoice')['invoiceNumber'])"
-        },
-        "runAfter": {
-          "Where_does_it_go": [
-            "SUCCEEDED"
-          ]
-        }
-      }
+        "outputs": {}
     },
-    "outputs": {}
-  },
-  "kind": "Stateful"
+    "kind": "Stateful"
 }
