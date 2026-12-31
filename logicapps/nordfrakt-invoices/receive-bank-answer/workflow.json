@@ -1,0 +1,205 @@
+{
+    "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "actions": {
+            "Validate_answer": {
+                "type": "XmlValidation",
+                "inputs": {
+                    "content": "@triggerBody()?['content']",
+                    "schema": {
+                        "source": "LogicApp",
+                        "name": "bank-answer.xsd"
+                    }
+                },
+                "runAfter": {}
+            },
+            "Read_answer": {
+                "type": "Compose",
+                "inputs": {
+                    "bookingId": "@{xpath(xml(triggerBody()?['content']), 'string(//*[local-name()=\"OrgnlEndToEndId\"])')}",
+                    "status": "@{xpath(xml(triggerBody()?['content']), 'string(//*[local-name()=\"TxSts\"])')}",
+                    "reason": "@{xpath(xml(triggerBody()?['content']), 'string(//*[local-name()=\"AddtlInf\"])')}"
+                },
+                "runAfter": {
+                    "Validate_answer": [
+                        "SUCCEEDED"
+                    ]
+                }
+            },
+            "Get_bookings": {
+                "type": "Http",
+                "inputs": {
+                    "uri": "@{parameters('erpUrl')}/invoices",
+                    "method": "GET"
+                },
+                "runAfter": {
+                    "Read_answer": [
+                        "SUCCEEDED"
+                    ]
+                },
+                "runtimeConfiguration": {
+                    "contentTransfer": {
+                        "transferMode": "Chunked"
+                    }
+                }
+            },
+            "Find_booking": {
+                "type": "Query",
+                "inputs": {
+                    "from": "@body('Get_bookings')",
+                    "where": "@equals(item()?['bookingId'], outputs('Read_answer')?['bookingId'])"
+                },
+                "runAfter": {
+                    "Get_bookings": [
+                        "SUCCEEDED"
+                    ]
+                }
+            },
+                        "Is_it_paid": {
+                "type": "If",
+                "expression": {
+                    "and": [
+                        {
+                            "equals": [
+                                "@outputs('Read_answer')?['status']",
+                                "ACSC"
+                            ]
+                        }
+                    ]
+                },
+                "actions": {
+                    "Map_to_receipt": {
+                        "type": "Xslt",
+                        "inputs": {
+                            "content": "@triggerBody()?['content']",
+                            "map": {
+                                "source": "LogicApp",
+                                "name": "bank-answer-to-receipt.xslt"
+                            }
+                        }
+                    },
+                    "Validate_receipt": {
+                        "type": "XmlValidation",
+                        "inputs": {
+                            "content": "@body('Map_to_receipt')",
+                            "schema": {
+                                "source": "LogicApp",
+                                "name": "payment-receipt.xsd"
+                            }
+                        },
+                        "runAfter": {
+                            "Map_to_receipt": [
+                                "SUCCEEDED"
+                            ]
+                        }
+                    },
+                    "Send_receipt": {
+                        "type": "ServiceProvider",
+                        "inputs": {
+                            "parameters": {
+                                "filePath": "/outbound/@{first(body('Find_booking'))?['supplierId']}_@{uriComponent(first(body('Find_booking'))?['invoiceNumber'])}.xml",
+                                "content": "@body('Map_to_receipt')",
+                                "overWriteFileIfExists": true
+                            },
+                            "serviceProviderConfiguration": {
+                                "connectionName": "Sftp",
+                                "operationId": "uploadFileContent",
+                                "serviceProviderId": "/serviceProviders/Sftp"
+                            }
+                        },
+                        "runAfter": {
+                            "Validate_receipt": [
+                                "SUCCEEDED"
+                            ]
+                        }
+                    }
+                },
+                "else": {
+                    "actions": {
+                        "Cancel_ERP_booking": {
+                            "type": "Http",
+                            "inputs": {
+                                "uri": "@{parameters('erpUrl')}/invoices/@{outputs('Read_answer')?['bookingId']}/cancel",
+                                "method": "POST"
+                            },
+                            "runtimeConfiguration": {
+                                "contentTransfer": {
+                                    "transferMode": "Chunked"
+                                }
+                            }
+                        },
+                        "Write_report": {
+                            "type": "ServiceProvider",
+                            "inputs": {
+                                "parameters": {
+                                    "filePath": "/error/@{first(body('Find_booking'))?['supplierId']}_@{uriComponent(first(body('Find_booking'))?['invoiceNumber'])}.txt",
+                                    "content": "Invoice @{first(body('Find_booking'))?['invoiceNumber']} was not paid.\nThe bank refused the payment: @{outputs('Read_answer')?['reason']}\n\nThe ERP booking @{outputs('Read_answer')?['bookingId']} is cancelled.",
+                                    "overWriteFileIfExists": true
+                                },
+                                "serviceProviderConfiguration": {
+                                    "connectionName": "Sftp",
+                                    "operationId": "uploadFileContent",
+                                    "serviceProviderId": "/serviceProviders/Sftp"
+                                }
+                            },
+                            "runAfter": {
+                                "Cancel_ERP_booking": [
+                                    "SUCCEEDED"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "runAfter": {
+                    "Find_booking": [
+                        "SUCCEEDED"
+                    ]
+                }
+            },
+            "Delete_answer": {
+                "type": "ServiceProvider",
+                "inputs": {
+                    "parameters": {
+                        "filePath": "@triggerBody()?['fileMetadata']?['path']",
+                        "skipDelete": false
+                    },
+                    "serviceProviderConfiguration": {
+                        "connectionName": "Sftp",
+                        "operationId": "deleteFile",
+                        "serviceProviderId": "/serviceProviders/Sftp"
+                    }
+                },
+                "runAfter": {
+                    "Is_it_paid": [
+                        "SUCCEEDED"
+                    ]
+                }
+            }
+        },
+        "outputs": {},
+        "triggers": {
+            "When_the_bank_answers": {
+                "type": "ServiceProvider",
+                "kind": "Polling",
+                "inputs": {
+                    "parameters": {
+                        "folderPath": "/bank/from-bank",
+                        "includeFileContent": true
+                    },
+                    "serviceProviderConfiguration": {
+                        "connectionName": "Sftp",
+                        "operationId": "whenFilesAreAddedOrModified",
+                        "serviceProviderId": "/serviceProviders/Sftp"
+                    }
+                },
+                "recurrence": {
+                    "interval": 15,
+                    "frequency": "Second"
+                },
+                "splitOn": "@triggerOutputs()?['body']"
+            }
+        }
+    },
+    "kind": "Stateful"
+}

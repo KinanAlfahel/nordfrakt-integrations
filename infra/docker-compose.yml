@@ -13,7 +13,9 @@ services:
     image: atmoz/sftp:alpine
     ports:
       - "127.0.0.1:2222:22"
-    command: "nordfrakt:${SFTP_PASSWORD}:1001:1001:inbound,inbound/supplier-a,inbound/supplier-b,archive,error,retry,outbound"
+    command: "nordfrakt:${SFTP_PASSWORD}:1001:1001:inbound,inbound/supplier-a,inbound/supplier-b,archive,error,retry,outbound,bank,bank/to-bank,bank/from-bank"
+    volumes:
+      - bank:/home/nordfrakt/bank
 
   erp:
     build:
@@ -38,3 +40,14 @@ services:
     volumes:
       - ./receiver:/app:ro
     command: python /app/server.py
+
+    
+  bank:
+    image: python:3.12-alpine
+    volumes:
+      - ./bank:/app:ro
+      - bank:/bank
+    command: python /app/server.py
+
+volumes:
+  bank:

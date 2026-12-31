@@ -180,7 +180,8 @@
                                                                 "dueDate": "@{outputs('Read_invoice')['dueDate']}",
                                                                 "currency": "@{outputs('Read_invoice')['currency']}",
                                                                 "totalToPay": "@{outputs('Read_invoice')['totalToPay']}",
-                                                                "bookingId": "@{body('Book_in_ERP')?['bookingId']}"
+                                                                "bookingId": "@{body('Book_in_ERP')?['bookingId']}",
+                                                                "invoice": "@{triggerBody()}"
                                                             }
                                                         }
                                                     },
@@ -219,7 +220,55 @@
                                                     }
                                                 },
                                                 "else": {
-                                                    "actions": {}
+                                                    "actions": {
+                                                        "Start_payment": {
+                                                            "type": "Workflow",
+                                                            "inputs": {
+                                                                "host": {
+                                                                    "workflow": {
+                                                                        "id": "pay-invoice"
+                                                                    }
+                                                                },
+                                                                "body": {
+                                                                    "bookingId": "@{body('Book_in_ERP')?['bookingId']}",
+                                                                    "invoice": "@{triggerBody()}"
+                                                                }
+                                                            }
+                                                        },
+                                                        "Undo_unpaid_booking": {
+                                                            "type": "Http",
+                                                            "inputs": {
+                                                                "uri": "@{parameters('erpUrl')}/invoices/@{body('Book_in_ERP')?['bookingId']}/cancel",
+                                                                "method": "POST"
+                                                            },
+                                                            "runAfter": {
+                                                                "Start_payment": [
+                                                                    "FAILED",
+                                                                    "TIMEDOUT"
+                                                                ]
+                                                            },
+                                                            "runtimeConfiguration": {
+                                                                "contentTransfer": {
+                                                                    "transferMode": "Chunked"
+                                                                }
+                                                            }
+                                                        },
+                                                        "Result_payment_not_started": {
+                                                            "type": "SetVariable",
+                                                            "inputs": {
+                                                                "name": "result",
+                                                                "value": {
+                                                                    "status": "failed",
+                                                                    "reason": "The payment could not be started."
+                                                                }
+                                                            },
+                                                            "runAfter": {
+                                                                "Undo_unpaid_booking": [
+                                                                    "SUCCEEDED"
+                                                                ]
+                                                            }
+                                                        }
+                                                    }
                                                 },
                                                 "runAfter": {
                                                     "Result_booked": [

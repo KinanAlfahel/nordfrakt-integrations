@@ -52,6 +52,63 @@
                     "Approved": {
                         "type": "Compose",
                         "inputs": "The booking stays"
+                    },
+                    "Start_payment": {
+                        "type": "Workflow",
+                        "inputs": {
+                            "host": {
+                                "workflow": {
+                                    "id": "pay-invoice"
+                                }
+                            },
+                            "body": {
+                                "bookingId": "@{triggerBody()?['bookingId']}",
+                                "invoice": "@{triggerBody()?['invoice']}"
+                            }
+                        },
+                        "runAfter": {
+                            "Approved": [
+                                "SUCCEEDED"
+                            ]
+                        }
+                    },
+                    "Undo_unpaid_booking": {
+                        "type": "Http",
+                        "inputs": {
+                            "uri": "@{parameters('erpUrl')}/invoices/@{triggerBody()?['bookingId']}/cancel",
+                            "method": "POST"
+                        },
+                        "runAfter": {
+                            "Start_payment": [
+                                "FAILED",
+                                "TIMEDOUT"
+                            ]
+                        },
+                        "runtimeConfiguration": {
+                            "contentTransfer": {
+                                "transferMode": "Chunked"
+                            }
+                        }
+                    },
+                    "Write_payment_report": {
+                        "type": "ServiceProvider",
+                        "inputs": {
+                            "parameters": {
+                                "filePath": "/error/@{triggerBody()?['supplierId']}_@{uriComponent(triggerBody()?['invoiceNumber'])}.txt",
+                                "overWriteFileIfExists": true,
+                                "content": "Invoice @{triggerBody()?['invoiceNumber']} was approved, but the payment could not be started.\n\nThe ERP booking @{triggerBody()?['bookingId']} is cancelled."
+                            },
+                            "serviceProviderConfiguration": {
+                                "connectionName": "Sftp",
+                                "operationId": "uploadFileContent",
+                                "serviceProviderId": "/serviceProviders/Sftp"
+                            }
+                        },
+                        "runAfter": {
+                            "Undo_unpaid_booking": [
+                                "SUCCEEDED"
+                            ]
+                        }
                     }
                 },
                 "else": {

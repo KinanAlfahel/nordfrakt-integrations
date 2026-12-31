@@ -1,0 +1,83 @@
+{
+    "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "actions": {
+            "Payment_request": {
+                "type": "Compose",
+                "inputs": "@concat('<PaymentRequest bookingId=\"', triggerBody()?['bookingId'], '\" created=\"', utcNow(), '\">', substring(triggerBody()?['invoice'], indexOf(triggerBody()?['invoice'], '<StandardInvoice')), '</PaymentRequest>')",
+                "runAfter": {}
+            },
+            "Map_to_payment": {
+                "type": "Xslt",
+                "inputs": {
+                    "content": "@outputs('Payment_request')",
+                    "map": {
+                        "source": "LogicApp",
+                        "name": "standard-to-payment.xslt"
+                    }
+                },
+                "runAfter": {
+                    "Payment_request": [
+                        "SUCCEEDED"
+                    ]
+                }
+            },
+            "Validate_payment": {
+                "type": "XmlValidation",
+                "inputs": {
+                    "content": "@body('Map_to_payment')",
+                    "schema": {
+                        "source": "LogicApp",
+                        "name": "bank-payment.xsd"
+                    }
+                },
+                "runAfter": {
+                    "Map_to_payment": [
+                        "SUCCEEDED"
+                    ]
+                }
+            },
+            "Send_to_bank": {
+                "type": "ServiceProvider",
+                "inputs": {
+                    "parameters": {
+                        "filePath": "/bank/to-bank/@{triggerBody()?['bookingId']}.xml",
+                        "overWriteFileIfExists": true,
+                        "content": "@body('Map_to_payment')"
+                    },
+                    "serviceProviderConfiguration": {
+                        "connectionName": "Sftp",
+                        "operationId": "uploadFileContent",
+                        "serviceProviderId": "/serviceProviders/Sftp"
+                    }
+                },
+                "runAfter": {
+                    "Validate_payment": [
+                        "SUCCEEDED"
+                    ]
+                }
+            },
+            "Response": {
+                "type": "Response",
+                "kind": "Http",
+                "inputs": {
+                    "statusCode": 200
+                },
+                "runAfter": {
+                    "Send_to_bank": [
+                        "SUCCEEDED"
+                    ]
+                }
+            }
+        },
+        "outputs": {},
+        "triggers": {
+            "When_an_HTTP_request_is_received": {
+                "type": "Request",
+                "kind": "Http"
+            }
+        }
+    },
+    "kind": "Stateful"
+}

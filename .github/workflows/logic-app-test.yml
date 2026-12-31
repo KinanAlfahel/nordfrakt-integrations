@@ -35,6 +35,7 @@ jobs:
               "Workflows.receive-supplier-a.FlowState" = "Disabled"
               "Workflows.receive-supplier-b.FlowState" = "Disabled"
               "Workflows.retry-invoices.FlowState" = "Disabled"
+              "Workflows.receive-bank-answer.FlowState" = "Disabled"
               Sftp_disableConnectionCache = "false"
               Sftp_sshHostAddress = "127.0.0.1"
               Sftp_username = "not-used"
@@ -87,6 +88,7 @@ jobs:
             }
             $booking = Invoke-RestMethod -Method Post $erp -ContentType "application/json" -Body ($invoice | ConvertTo-Json)
             $invoice.bookingId = $booking.bookingId
+            $invoice.invoice = [IO.File]::ReadAllText("$PWD\samples\standard-invoice.xml")
             $run = @((Invoke-WebRequest -Method Post $start -ContentType "application/json" -Body ($invoice | ConvertTo-Json)).Headers["x-ms-workflow-run-id"])[0]
 
             $id = Wait-For "the invoice on the approvals page" 90 {
@@ -102,6 +104,16 @@ jobs:
             $status = ((Invoke-RestMethod $erp) | Where-Object bookingId -eq $booking.bookingId).status
             "$decision -> the booking is $status"
             if ($status -ne $expected) { throw "Expected the booking to be $expected" }
+            
+            # Sending the payment also needs SFTP, so the test stops when the payment file is valid.
+            if ($decision -eq "approved") {
+              $pay = $api -replace "approve-invoice", "pay-invoice"
+              Wait-For "a valid payment file" 90 {
+                $payment = (Invoke-RestMethod "$pay/runs?$v").value[0].name
+                (Invoke-RestMethod "$pay/runs/$payment/actions/Validate_payment?$v").properties.status -eq "Succeeded"
+              } | Out-Null
+              "$decision -> the payment file is valid"
+            }
           }
 
       - name: Show the logs

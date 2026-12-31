@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The part of ISO 20022 pain.002.001.03 that NordFrakt uses -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="urn:iso:std:iso:20022:tech:xsd:pain.002.001.03"
+           xmlns="urn:iso:std:iso:20022:tech:xsd:pain.002.001.03"
+           elementFormDefault="qualified">
+
+  <xs:element name="Document">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="CstmrPmtStsRpt">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="GrpHdr">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="MsgId" type="Max35Text" />
+                    <xs:element name="CreDtTm" type="xs:dateTime" />
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="OrgnlGrpInfAndSts">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="OrgnlMsgId" type="Max35Text" />
+                    <xs:element name="OrgnlMsgNmId" type="Max35Text" />
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="OrgnlPmtInfAndSts">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="OrgnlPmtInfId" type="Max35Text" />
+                    <xs:element name="TxInfAndSts" type="TransactionStatus" />
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="TransactionStatus">
+    <xs:sequence>
+      <xs:element name="OrgnlEndToEndId" type="Max35Text" />
+      <!-- ACSC = paid, RJCT = refused -->
+      <xs:element name="TxSts">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="ACSC" />
+            <xs:enumeration value="RJCT" />
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <!-- Only when the payment is refused -->
+      <xs:element name="StsRsnInf" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Rsn">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="Cd">
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:minLength value="1" />
+                        <xs:maxLength value="4" />
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:element>
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+            <xs:element name="AddtlInf" type="Max105Text" />
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="OrgnlTxRef">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Amt">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="InstdAmt">
+                    <xs:complexType>
+                      <xs:simpleContent>
+                        <xs:extension base="xs:decimal">
+                          <xs:attribute name="Ccy" type="xs:string" use="required" />
+                        </xs:extension>
+                      </xs:simpleContent>
+                    </xs:complexType>
+                  </xs:element>
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+            <xs:element name="ReqdExctnDt" type="xs:date" />
+            <xs:element name="RmtInf">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="Ustrd" type="Max140Text" />
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+            <xs:element name="Cdtr">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="Nm" type="Max140Text" />
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:simpleType name="Max35Text">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1" />
+      <xs:maxLength value="35" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Max105Text">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1" />
+      <xs:maxLength value="105" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Max140Text">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1" />
+      <xs:maxLength value="140" />
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>
