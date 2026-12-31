@@ -7,7 +7,7 @@ Classic BizTalk integration patterns rebuilt on Azure Logic Apps Standard.
 
 I built this personal project to show how classic BizTalk integration patterns work on Azure Logic Apps Standard.
 
-NordFrakt is a fictional Swedish logistics company. Two suppliers send invoices in completely different formats: one sends XML, the other a flat file with many invoices. The integration checks every invoice, translates it to one standard format and books it in the ERP. Invoices above 10,000 SEK also need a manager's approval, and if the manager says no, the booking is cancelled. Invalid invoices get an error report, and if a system is down, the invoice is tried again automatically.
+NordFrakt is a fictional Swedish logistics company. Two suppliers send invoices in completely different formats: one sends XML, the other a flat file with many invoices. The integration checks every invoice, translates it to one standard format and books it in the ERP. Invoices above 10,000 SEK also need a manager's approval, and if the manager says no, the booking is cancelled. Then the invoice is paid through the bank, and the supplier gets a receipt. Invalid invoices get an error report, and if a system is down, the invoice is tried again automatically.
 
 All outside systems are simulated, so anyone can run the project on their own computer at no cost.
 
@@ -15,20 +15,22 @@ All outside systems are simulated, so anyone can run the project on their own co
 |---|---|---|
 | 1 | Receive pipelines, business rules, ERP booking, error handling and retries | Done |
 | 2 | Manager approval with a simulated digital ID, and undo of the ERP booking | Done |
-| 3 | Bank payment (ISO 20022) and a receipt to the supplier | Planned |
+| 3 | Bank payment (ISO 20022) and a receipt to the supplier | Done |
 
 ## How it works
 
-![Version 2: an invoice file goes through a receive pipeline, a check of the business rules, a check in the company register and a booking in the ERP, and the original file is archived. Invoices above 10,000 SEK then wait for a manager to approve them with a simulated digital ID. If the manager rejects the invoice or does not answer, the booking is undone and a report is written. Invoices that are not valid, break a rule or come from a company that is not active also get a report. If a system is down, the invoice waits in the retry folder.](docs/images/version-2.png)
+![From invoice file to payment: an invoice file goes through a receive pipeline, a check of the business rules, a check in the company register and a booking in the ERP. Invoices above 10,000 SEK wait for a manager to approve them with a simulated digital ID. The others go straight to payment. The bank gets a payment file and answers, and the supplier gets a receipt. If the manager or the bank says no, the booking is undone and a report is written. Invoices that are not valid, break a rule or come from a company that is not active also get a report. If a system is down, the invoice waits in the retry folder.](docs/images/version-3.png)
 
-There are five workflows:
+There are seven workflows:
 
 | Workflow | What it does |
 |---|---|
 | `receive-supplier-a` | Picks up an XML file, validates it and maps it to the standard invoice |
 | `receive-supplier-b` | Decodes a flat file, splits it into single invoices and maps each one |
 | `process-invoice` | The main orchestration: business rules, company register, ERP |
-| `approve-invoice` | Waits for the manager's answer, and cancels the ERP booking if it is not approved |
+| `approve-invoice` | Waits for the manager's answer. Then it starts the payment, or cancels the ERP booking |
+| `pay-invoice` | Maps the invoice to a payment file (`pain.001`) and sends it to the bank |
+| `receive-bank-answer` | Reads the bank's answer (`pain.002`). Then it sends the receipt, or cancels the ERP booking |
 | `retry-invoices` | Every 2 minutes, tries the invoices that failed because a system was down |
 
 ### The receive pipelines
@@ -44,6 +46,9 @@ Both pipelines end in the same standard invoice, so the orchestration never need
 | `supplier-a-invoice.xsd` | Supplier A's XML invoice | `receive-supplier-a` |
 | `supplier-b-flatfile.xsd` | Supplier B's flat file, with flat file annotations | `receive-supplier-b` |
 | `standard-invoice.xsd` | The standard invoice that both suppliers are mapped to | Both receive workflows |
+| `bank-payment.xsd` | The payment file to the bank: the part of `pain.001.001.03` that is used here | `pay-invoice` |
+| `bank-answer.xsd` | The bank's answer: the part of `pain.002.001.03` that is used here | `receive-bank-answer` |
+| `payment-receipt.xsd` | The receipt to the supplier | `receive-bank-answer` |
 
 ### Maps
 
@@ -51,15 +56,26 @@ Both pipelines end in the same standard invoice, so the orchestration never need
 |---|---|---|---|
 | `supplier-a-to-standard.xslt` | Supplier A's XML | Standard invoice | `receive-supplier-a` |
 | `supplier-b-to-standard.xslt` | Supplier B's decoded flat file | Standard invoice | `receive-supplier-b` |
+| `standard-to-payment.xslt` | Standard invoice and booking number | Payment file | `pay-invoice` |
+| `bank-answer-to-receipt.xslt` | The bank's answer | Receipt | `receive-bank-answer` |
 
 ### The approval
 
 After an invoice above 10,000 SEK is booked, `process-invoice` starts `approve-invoice`. That workflow sends the invoice to the approvals page and pauses until a manager approves or rejects it, for up to two days.
 
-- **Approved:** the booking stays.
+- **Approved:** the booking stays, and the payment starts.
 - **Rejected or no answer:** the booking is cancelled in the ERP, and `/error` gets a report that says who decided.
 
 The digital ID is simulated: the manager picks a name from a list. A real one would prove who is signing.
+
+### The payment
+
+`pay-invoice` puts a payment file in the bank's SFTP folder. The simulated bank answers with another file, which `receive-bank-answer` picks up:
+
+- **Paid:** the supplier gets a receipt in `/outbound`.
+- **Refused:** the booking is cancelled in the ERP, and `/error` gets a report with the bank's reason.
+
+The ERP's booking number goes along as the payment reference, and the bank sends it back in its answer. That is how the answer finds its invoice, so no workflow has to stay open and wait for the bank.
 
 ### When something goes wrong
 
@@ -70,6 +86,7 @@ The digital ID is simulated: the manager picks a name from a list. A real one wo
 | One invoice in supplier B's file is bad | Report for that invoice. The others are booked |
 | A system is down | The orchestration tries 5 times. Then the invoice waits in `/retry` until the system is back |
 | The manager rejects the invoice, or does not answer in two days | The ERP booking is cancelled. Report in `/error` |
+| The bank refuses the payment | The ERP booking is cancelled. Report in `/error` |
 | The approval cannot be started | The ERP booking is cancelled, and the invoice waits in `/retry` |
 | The same invoice arrives twice | The ERP answers "already booked", so it is never booked twice |
 
@@ -92,6 +109,7 @@ The original file always moves to `/archive`.
 | SFTP receive location | Built-in SFTP trigger |
 | XML validator | XML Validation action with an XSD |
 | Flat file disassembler with tag identifiers | Flat File Decoding action with the same kind of schema |
+| Map with more than one input message | The invoice and the booking number are put in one XML message before the map |
 | Debatching, recoverable interchange | For each with its own error handling per invoice |
 | BizTalk map | Transform XML action with an XSLT map |
 | Business Rules Engine | Azure Function in C# with unit tests |
@@ -99,12 +117,12 @@ The original file always moves to `/archive`.
 | Scope with exception handler | Scope with "run after" steps |
 | Suspended messages | `/error` with a report, `/retry` with automatic retries |
 | Binding file and SSO configuration | `connections.json`, `parameters.json` and app settings |
-| Correlation set | HTTP Webhook action: `approve-invoice` waits, and the answer finds the right run |
-| Compensating transaction | The ERP booking is cancelled if the approval is rejected, not answered or cannot be started |
+| Correlation set | HTTP Webhook action: `approve-invoice` waits, and the answer finds the right run. For the bank, the booking number in the files |
+| Compensating transaction | The ERP booking is cancelled if the approval is rejected, not answered or cannot be started, or if the bank refuses the payment |
 
 ## Technology
 
-Azure Logic Apps Standard · Azure Functions (C#, .NET 10) · XSD and XSLT · Python and FastAPI · Docker Compose · SFTP · GitHub Actions · xUnit and pytest
+Azure Logic Apps Standard · Azure Functions (C#, .NET 10) · XSD and XSLT · ISO 20022 · Python and FastAPI · Docker Compose · SFTP · GitHub Actions · xUnit and pytest
 
 ## Run it yourself
 
@@ -150,11 +168,11 @@ You can look in the ERP at http://localhost:8010/docs and in the company registe
 
 ![GitHub Actions: every push runs the C# and Python tests. A push to main also starts the real Logic App, approves one invoice and rejects another. A release step is planned.](docs/images/ci-cd.png)
 
-GitHub Actions starts the real Logic App on a Windows machine. It approves one invoice and rejects another, and checks in the ERP that the first is still booked and the second is cancelled. There is no SFTP server on that machine. The three tests with supplier files therefore run locally for now.
+GitHub Actions starts the real Logic App on a Windows machine. It approves one invoice and rejects another, and checks in the ERP that the first is still booked and the second is cancelled. There is no SFTP server on that machine. The test therefore stops when the payment file is valid, and the tests with supplier files run locally for now.
 
 ## Design decisions
 
-- **A standard invoice in the middle.** Direct maps would be simpler with one receiver, but the rules, the ERP and later the bank all read the same format.
+- **A standard invoice in the middle.** Direct maps would be simpler with one receiver, but the rules, the ERP and the bank payment all read the same format.
 - **"Rejected" and "failed" are different.** Rejected means the supplier must correct the invoice. Failed means a system had a problem, so the same invoice can be tried again.
 - **The schema checks the form, the Function checks the meaning.** The schema knows what an organisation number looks like. The Function knows whether its check digit is right.
 - **Money is sent as text.** Converting it to a number failed on a computer with a decimal comma in its regional settings.
@@ -163,13 +181,8 @@ GitHub Actions starts the real Logic App on a Windows machine. It approves one i
 ## What I would add in production
 
 - A limit on the number of retries, and an alert when an invoice is stuck or a booking could not be cancelled
+- Payment files and answers that are signed and encrypted
 - A real digital ID, and approvals saved in a database. Now the page forgets them when it restarts
 - Key Vault and managed identities instead of passwords in app settings
 - Tracked properties, to search for an invoice number across all runs
 - Separate test and production environments, with an approval before each release
-
-## The full design
-
-This is the goal for version 3. Invoices above 10,000 SEK wait for a manager's digital signature, and smaller ones go straight to payment.
-
-![Full design: after the ERP booking, invoices above 10,000 SEK wait for approval with a digital ID. Then the invoice is paid through the bank and the supplier gets a receipt. If the approval or the payment is refused, the ERP booking is undone.](docs/images/orchestration.png)
